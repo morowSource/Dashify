@@ -17,6 +17,10 @@ firmware: GPON, Wi-Fi, the switch and the vendor OMCI stack stay intact.
 - GitHub Releases updater: version check, SHA-256 verification, staged
   replace, restart, one-click rollback, optional auto-apply every 6 hours.
 - Simple and Advanced modes; the mode filters navigation and visible settings.
+- Mobile bottom nav: Overview, VPN, Network, Analytics, plus All sections.
+  Settings lives in All sections. The VPN page contains control, live chart,
+  subscriptions, servers, routing and logs; subscription/server add and edit
+  use modals (User-Agent presets, X-HWID, TLS -k).
 - Dashboard: status, memory, uptime, live traffic, latency and history.
 - VPN page: sing-box connect/disconnect/restart, server selection, per-server
   settings, URI import, subscriptions, routing rules, live chart, logs, and

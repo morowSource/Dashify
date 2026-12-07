@@ -38,6 +38,8 @@ export const api = {
     req<{ id: number }>("/api/subscriptions", { method: "POST", body: JSON.stringify(body) }),
   refreshSubscription: (id: number) =>
     req<{ ok: boolean; added?: number; error?: string }>(`/api/subscriptions/${id}/refresh`, { method: "POST" }),
+  updateSubscription: (id: number, body: { name: string; url: string; user_agent?: string; hwid?: string; insecure?: boolean }) =>
+    req<{ ok: boolean }>(`/api/subscriptions/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteSubscription: (id: number) => req<void>(`/api/subscriptions/${id}`, { method: "DELETE" }),
   trafficLive: () => req<import("./types").TrafficLive>("/api/traffic/live"),
   trafficHistory: (hours: number) =>

@@ -118,7 +118,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/servers/{id}/latency", post(api::latency))
         .route("/servers/{id}", get(api::server_get).put(api::server_update).delete(api::server_delete))
         .route("/subscriptions", get(api::subscriptions).post(api::add_sub))
-        .route("/subscriptions/{id}", axum::routing::delete(api::delete_sub))
+        .route("/subscriptions/{id}", axum::routing::delete(api::delete_sub).put(api::update_sub))
         .route("/subscriptions/{id}/refresh", post(api::refresh_sub))
         .route("/traffic/live", get(api::traffic_live))
         .route("/traffic/history", get(api::traffic_history))

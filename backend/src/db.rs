@@ -152,6 +152,14 @@ pub fn insert_sub(conn: &Connection, name: &str, url: &str, ua: Option<&str>, hw
     Ok(conn.last_insert_rowid())
 }
 
+pub fn update_sub(conn: &Connection, id: i64, name: &str, url: &str, ua: Option<&str>, hwid: Option<&str>, insecure: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE subscriptions SET name=?1,url=?2,user_agent=?3,hwid=?4,insecure=?5 WHERE id=?6",
+        params![name, url, ua, hwid, insecure as i64, id],
+    )?;
+    Ok(())
+}
+
 pub fn delete_sub(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM servers WHERE subscription_id=?1", params![id])?;
     conn.execute("DELETE FROM subscriptions WHERE id=?1", params![id])?;

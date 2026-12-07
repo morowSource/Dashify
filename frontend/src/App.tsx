@@ -3,8 +3,6 @@ import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import Layout from "@/components/Layout";
 import Dashboard from "@/pages/Dashboard";
-import Servers from "@/pages/Servers";
-import Subscriptions from "@/pages/Subscriptions";
 import Traffic from "@/pages/Traffic";
 import AdGuard from "@/pages/AdGuard";
 import SettingsPage from "@/pages/Settings";
@@ -51,8 +49,8 @@ export default function App() {
         <Route path="analytics" element={<Analytics />} />
         <Route path="diagnostics" element={<Diagnostics />} />
         <Route path="users" element={<Users />} />
-        <Route path="servers" element={<Servers />} />
-        <Route path="subscriptions" element={<Subscriptions />} />
+        <Route path="servers" element={<Navigate to="/singbox" replace />} />
+        <Route path="subscriptions" element={<Navigate to="/singbox" replace />} />
         <Route path="traffic" element={<Traffic />} />
         <Route path="adguard" element={<AdGuard />} />
         <Route path="settings" element={<SettingsPage user={me.user} />} />

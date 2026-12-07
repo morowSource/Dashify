@@ -231,6 +231,12 @@ const pairs: [string, string][] = [
   ["Автозапуск VPN", "Start VPN on boot"],
   ["Автозапуск VPN сохранён", "VPN autostart saved"],
   ["Поднимать туннель через 15 секунд после старта панели.", "Bring the tunnel up 15 seconds after the panel starts."],
+  ["Ссылка, User-Agent, HWID и обновление", "Link, User-Agent, HWID and refresh"],
+  ["Изменить подписку", "Edit subscription"],
+  ["Добавить подписку", "Add subscription"],
+  ["Свой…", "Custom…"],
+  ["Свой User-Agent", "Custom User-Agent"],
+  ["Разрешить curl -k для этой подписки", "Allow curl -k for this subscription"],
 ];
 const EN = new Map<string, string>(pairs);
 

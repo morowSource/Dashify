@@ -191,6 +191,14 @@ pub async fn add_sub(State(state): State<Shared>, headers: HeaderMap, Json(b): J
     Ok(Json(json!({ "id": id })))
 }
 
+pub async fn update_sub(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>, Json(b): Json<AddSub>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    auth::require(&c, &headers, true)?;
+    if b.name.trim().is_empty() || b.url.trim().is_empty() { return Err(ApiError::bad("name и url обязательны")); }
+    db::update_sub(&c, id, b.name.trim(), b.url.trim(), b.user_agent.as_deref().filter(|s| !s.trim().is_empty()), b.hwid.as_deref().filter(|s| !s.trim().is_empty()), b.insecure.unwrap_or(false)).map_err(internal)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 pub async fn delete_sub(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
     let c = conn(&state)?;
     auth::require(&c, &headers, true)?;

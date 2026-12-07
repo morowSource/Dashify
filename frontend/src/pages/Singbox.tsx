@@ -1,7 +1,6 @@
 import * as React from "react";
-import { Link } from "react-router-dom";
 import {
-  Check, ChevronDown, ChevronRight, Gauge, Link2, ListFilter, Loader2, Plus, Power,
+  Check, ChevronDown, Gauge, ListFilter, Loader2, Plus, Power,
   PowerOff, RefreshCw, RotateCcw, Search, Server as ServerIcon, Settings2,
   ShieldCheck, Terminal, Trash2, Wrench, X, Zap,
 } from "lucide-react";
@@ -11,6 +10,7 @@ import { bps, cn } from "@/lib/utils";
 import { usePolling } from "@/lib/hooks";
 import { useI18n } from "@/lib/i18n";
 import { BklitChart } from "@/components/BklitChart";
+import { VpnSubscriptions } from "@/components/VpnSubscriptions";
 import { Badge, Button, Card, EmptyState, Input, Label, Modal, Section, Select, Skeleton, Spinner, Switch } from "@/components/ui";
 
 type Action = "connect" | "disconnect" | "restart" | "apply" | "validate" | "repair" | "select" | "add" | "save" | "delete" | null;
@@ -97,6 +97,7 @@ export default function Singbox() {
   const [showLogs, setShowLogs] = React.useState(false);
   const [modal, setModal] = React.useState<Server | null>(null);
   const [uri, setUri] = React.useState("");
+  const [uriTag, setUriTag] = React.useState("");
   const [uriGroup, setUriGroup] = React.useState("manual");
   const [addOpen, setAddOpen] = React.useState(false);
   const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
@@ -174,8 +175,8 @@ export default function Singbox() {
     if (!uri.trim()) return;
     setBusy("add"); setErr(null); setMsg(null);
     try {
-      const r = await api.addServer({ uri: uri.trim(), group: uriGroup.trim() || "manual" });
-      setUri(""); setAddOpen(false);
+      const r = await api.addServer({ uri: uri.trim(), group: uriGroup.trim() || "manual", tag: uriTag.trim() || undefined });
+      setUri(""); setUriTag(""); setAddOpen(false);
       setMsg(`${tr("Добавлен", "Added")}: ${r.tag}`);
       await loadServers(q, group);
     } catch (e: any) { setErr(e?.message ?? String(e)); }
@@ -258,8 +259,10 @@ export default function Singbox() {
         </div>
       )}
 
+      <VpnSubscriptions onChanged={() => { loadServers(q, group); api.groups().then(setGroups).catch(() => {}); }} />
+
       <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-        <Section title="Серверы" hint={`${servers.length} в текущей выборке`} right={<div className="flex items-center gap-2"><Link to="/subscriptions" className="text-[12px] text-[var(--accent)]">Подписки <ChevronRight size={13} className="inline" /></Link><Button size="sm" variant="primary" onClick={() => setAddOpen(true)}><Plus size={13} /> Добавить</Button></div>}>
+        <Section title="Серверы" hint={`${servers.length} в текущей выборке`} right={<Button size="sm" variant="primary" onClick={() => setAddOpen(true)}><Plus size={13} /> Добавить</Button>}>
           <Card className="mb-3 p-3">
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="relative flex-1">
@@ -380,6 +383,7 @@ export default function Singbox() {
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Добавить сервер">
         <div className="space-y-3">
           <div className="space-y-1.5"><Label>URI</Label><Input value={uri} onChange={(e) => setUri(e.target.value)} placeholder="vless://…" autoFocus /></div>
+          <div className="space-y-1.5"><Label>Название</Label><Input value={uriTag} onChange={(e) => setUriTag(e.target.value)} placeholder="необязательно" /></div>
           <div className="space-y-1.5"><Label>Группа</Label><Input value={uriGroup} onChange={(e) => setUriGroup(e.target.value)} placeholder="manual" /></div>
           <div className="text-[10.5px] text-[var(--dim)]">После добавления нажмите «Применить», чтобы включить сервер в конфиг.</div>
           <div className="flex justify-end gap-2 pt-1">

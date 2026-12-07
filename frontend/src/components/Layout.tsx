@@ -2,8 +2,8 @@ import * as React from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
 import {
-  Activity, BarChart3, Gauge, LayoutDashboard, LayoutGrid, LogOut, Menu, RadioTower,
-  Router, Server, Settings, Shield, Stethoscope, Users, Wifi, WifiOff, X, Zap,
+  Activity, BarChart3, Gauge, LayoutDashboard, LayoutGrid, LogOut, Menu,
+  Router, Settings, Shield, Stethoscope, Users, Wifi, WifiOff, X, Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { User } from "@/lib/types";
@@ -14,13 +14,11 @@ const nav = [
   { to: "/", key: "nav.dashboard", icon: LayoutDashboard, group: "main", always: true, mobile: true },
   { to: "/singbox", key: "nav.vpn", icon: Zap, group: "network", always: true, mobile: true },
   { to: "/network", key: "nav.network", icon: Router, group: "network", always: true, mobile: true },
-  { to: "/analytics", key: "nav.analytics", icon: BarChart3, group: "network" },
+  { to: "/analytics", key: "nav.analytics", icon: BarChart3, group: "network", mobile: true },
   { to: "/diagnostics", key: "nav.diagnostics", icon: Stethoscope, group: "network" },
-  { to: "/servers", key: "nav.servers", icon: Server, group: "manage" },
-  { to: "/subscriptions", key: "nav.subscriptions", icon: RadioTower, group: "manage" },
   { to: "/adguard", key: "nav.adguard", icon: Shield, group: "manage" },
   { to: "/users", key: "nav.users", icon: Users, group: "manage", adminOnly: true },
-  { to: "/settings", key: "nav.settings", icon: Settings, group: "system", always: true, mobile: true },
+  { to: "/settings", key: "nav.settings", icon: Settings, group: "system", always: true },
 ];
 const GROUPS = ["main", "network", "manage", "system"];
 
@@ -100,7 +98,7 @@ export default function Layout({ user, online, onLogout }: { user: User; online:
         </motion.main>
 
         <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--line)] bg-[var(--bg)]/95 px-2 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-xl md:hidden">
-          <div className="grid grid-cols-5">
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.min(primary.length, 4) + 1}, minmax(0, 1fr))` }}>
             {primary.slice(0, 4).map((n) => (
               <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => cn(
                 "flex flex-col items-center gap-1 rounded-xl py-2 text-[9px]",
