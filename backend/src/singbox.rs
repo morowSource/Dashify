@@ -163,7 +163,7 @@ fn ensure_route(dir: &Path, split_ru: bool, rules: &[RouteRule]) -> Result<()> {
     write_atomic(&path, &v)
 }
 
-pub fn generate_config(dir: &Path, servers: &[ServerRow], split_ru: bool, clash_api: &str, rules: &[RouteRule]) -> Result<PathBuf> {
+pub fn generate_config(dir: &Path, servers: &[ServerRow], split_ru: bool, clash_api: &str, rules: &[RouteRule], selected_tag: Option<&str>) -> Result<PathBuf> {
     if servers.is_empty() { return Err(anyhow!("нет серверов для конфига")); }
     std::fs::create_dir_all(dir)?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string();
@@ -186,7 +186,11 @@ pub fn generate_config(dir: &Path, servers: &[ServerRow], split_ru: bool, clash_
             tags.push(tag);
         }
     }
-    let default = tags.first().cloned().unwrap_or_else(|| "direct".into());
+    let default = selected_tag
+        .filter(|t| tags.iter().any(|x| x == t))
+        .map(|t| t.to_string())
+        .or_else(|| tags.first().cloned())
+        .unwrap_or_else(|| "direct".into());
     out.push(json!({ "type": "selector", "tag": "proxy", "outbounds": tags, "default": default }));
     let mut root = Map::new();
     root.insert("outbounds".into(), Value::Array(out));
@@ -215,7 +219,7 @@ pub fn check_config(bin: &Path, dir: &Path) -> Result<()> {
 pub fn restart(bin: &Path, dir: &Path) -> Result<()> {
     let _ = Command::new("killall").arg("sing-box").output();
     std::thread::sleep(Duration::from_millis(400));
-    let cmd = format!("trap ' HUP; '{}' run -C '{}' >> /tmp/sb.log 2>&1 &", bin.display(), dir.display());
+    let cmd = format!("trap '' HUP; '{}' run -C '{}' >> /tmp/sb.log 2>&1 &", bin.display(), dir.display());
     Command::new("sh").arg("-c").arg(&cmd).status()?;
     std::thread::sleep(Duration::from_millis(1800));
     if !running() { return Err(anyhow!("sing-box не поднялся")); }
@@ -231,4 +235,42 @@ pub fn delay(host: &str, port: u16) -> Option<u64> {
         }
     }
     None
+}
+
+
+/// Remove the redirect/firewall state left by vpn.sh. Safe to call when
+/// sing-box is stopped; restores direct internet after a failed disconnect.
+pub fn repair_network() -> String {
+    let mut out = String::new();
+    let _ = Command::new("killall").arg("sing-box").output();
+    out.push_str("sing-box stopped\n");
+
+    // Remove every PREROUTING jump, not just one.
+    for _ in 0..12 {
+        let ok = Command::new("iptables")
+            .args(["-t", "nat", "-D", "PREROUTING", "-p", "tcp", "-j", "SINGBOX"])
+            .status().map(|s| s.success()).unwrap_or(false);
+        if !ok { break; }
+        out.push_str("removed PREROUTING jump\n");
+    }
+    for _ in 0..12 {
+        let ok = Command::new("iptables")
+            .args(["-D", "FORWARD", "-p", "udp", "--dport", "443", "-j", "REJECT"])
+            .status().map(|s| s.success()).unwrap_or(false);
+        if !ok { break; }
+        out.push_str("removed UDP/443 reject\n");
+    }
+    let _ = Command::new("iptables").args(["-t", "nat", "-F", "SINGBOX"]).output();
+    let _ = Command::new("iptables").args(["-t", "nat", "-X", "SINGBOX"]).output();
+
+    let conntrack = Command::new("conntrack").arg("-F").output();
+    if conntrack.map(|o| o.status.success()).unwrap_or(false) {
+        out.push_str("conntrack flushed\n");
+    } else {
+        let _ = Command::new("ip").args(["route", "flush", "cache"]).output();
+        out.push_str("route cache flushed\n");
+    }
+    let _ = std::fs::write("/proc/sys/net/ipv6/conf/all/disable_ipv6", b"0\n");
+    out.push_str("ipv6 restore attempted\n");
+    out
 }

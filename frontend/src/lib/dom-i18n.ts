@@ -222,6 +222,9 @@ const pairs: [string, string][] = [
   ["URL подписки", "Subscription URL"],
   ["UUID устройства (необязательно)", "Device UUID (optional)"],
   ["Viewer — только чтение", "Viewer — read-only"],
+  ["Починить сеть", "Repair network"],
+  ["Не удалось выбрать", "Could not select"],
+  ["«Проверить» генерирует конфиг и валидирует его без рестарта. «Подключить» и «Применить» перезапускают sing-box (с бэкапом). «Выбрать» использует Clash API без разрыва, если он включён. «Починить сеть» останавливает sing-box и снимает redirect/NAT, если после выключения пропал интернет.", "“Validate” builds and checks the config without a restart. “Connect” and “Apply” restart sing-box (with a backup). “Select” uses the Clash API without dropping the tunnel when it is enabled. “Repair network” stops sing-box and removes redirect/NAT rules if internet is lost after disconnecting."],
 ];
 const EN = new Map<string, string>(pairs);
 

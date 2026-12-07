@@ -33,7 +33,18 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/var/apps/sing-box/conf"));
         let singbox_bin = std::env::var("SINGBOX_BIN").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("/var/apps/sing-box/sing-box"));
-        let vpn_script = std::env::var("VPN_SCRIPT").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("/var/apps/sing-box/vpn.sh"));
+        let vpn_script = std::env::var("VPN_SCRIPT").map(PathBuf::from).unwrap_or_else(|_| {
+            let candidates = [
+                "/var/apps/sing-box/vpn.sh",
+                "/var/apps/sing-box/vpn",
+                "/usr/sbin/vpn",
+                "/usr/bin/vpn",
+                "/sbin/vpn",
+                "/bin/vpn",
+            ];
+            candidates.iter().map(PathBuf::from).find(|p| p.exists())
+                .unwrap_or_else(|| PathBuf::from("/var/apps/sing-box/vpn.sh"))
+        });
         let singbox_log = std::env::var("SINGBOX_LOG").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("/tmp/sb.log"));
         let bind = std::env::var("DASHIFY_BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
         let https_bind = std::env::var("DASHIFY_HTTPS_BIND").unwrap_or_else(|_| "0.0.0.0:8443".into());

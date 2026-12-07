@@ -133,6 +133,10 @@ pub async fn select_server(State(state): State<Shared>, headers: HeaderMap, Json
         (s, get_bool(&c, "split_ru_direct", true), get_i64(&c, "active_limit", 200))
     };
     let tag = singbox::runtime_tag(&server);
+    {
+        let c = conn(&state)?;
+        let _ = db::set_setting(&c, "active_server_id", &server.id.to_string());
+    }
     match singbox::select(&state.cfg.singbox_conf_dir, &tag).await {
         Ok(_) => Ok(Json(json!({ "ok": true, "active": tag }))),
         Err(first) => {
@@ -140,15 +144,18 @@ pub async fn select_server(State(state): State<Shared>, headers: HeaderMap, Json
             let mut list = config_servers(&c, limit).map_err(internal)?;
             if !list.iter().any(|s| s.id == server.id) { list.push(server.clone()); }
             let rules = get_route_rules(&c);
-            let backup = singbox::generate_config(&state.cfg.singbox_conf_dir, &list, split, "127.0.0.1:9090", &rules).map_err(internal)?;
+            let backup = singbox::generate_config(&state.cfg.singbox_conf_dir, &list, split, "127.0.0.1:9090", &rules, Some(&tag)).map_err(internal)?;
             if let Err(e) = singbox::check_config(&state.cfg.singbox_bin, &state.cfg.singbox_conf_dir) {
                 singbox::restore_backup(&backup, &state.cfg.singbox_conf_dir);
                 return Err(ApiError::bad(format!("конфиг не прошёл проверку: {e}")));
             }
+            if !singbox::running() {
+                return Ok(Json(json!({ "ok": true, "active": tag, "saved": true, "note": "сервер сохранён; подключите VPN для применения" })));
+            }
             if state.cfg.singbox_restart { singbox::restart(&state.cfg.singbox_bin, &state.cfg.singbox_conf_dir).map_err(internal)?; }
-            tokio::time::sleep(Duration::from_millis(1500)).await;
-            singbox::select(&state.cfg.singbox_conf_dir, &tag).await
-                .map_err(|e| ApiError::bad(format!("Clash API: {first}; retry: {e}")))?;
+            tokio::time::sleep(Duration::from_millis(1800)).await;
+            let retry = singbox::select(&state.cfg.singbox_conf_dir, &tag).await;
+            if let Err(e) = retry { return Err(ApiError::bad(format!("Clash API: {first}; retry: {e}"))); }
             Ok(Json(json!({ "ok": true, "active": tag })))
         }
     }
@@ -199,7 +206,8 @@ fn apply_config(state: &AppState, c: &rusqlite::Connection, extra: Option<&Serve
     }
     let split = get_bool(c, "split_ru_direct", true);
     let rules = get_route_rules(c);
-    let backup = singbox::generate_config(&state.cfg.singbox_conf_dir, &list, split, "127.0.0.1:9090", &rules)?;
+    let selected = selected_tag(c, &list);
+    let backup = singbox::generate_config(&state.cfg.singbox_conf_dir, &list, split, "127.0.0.1:9090", &rules, selected.as_deref())?;
     if let Err(e) = singbox::check_config(&state.cfg.singbox_bin, &state.cfg.singbox_conf_dir) {
         singbox::restore_backup(&backup, &state.cfg.singbox_conf_dir);
         return Err(e);
@@ -230,8 +238,10 @@ pub async fn refresh_sub(State(state): State<Shared>, headers: HeaderMap, Path(i
     let added = parsed.len();
     let c = conn(&state)?;
     let tx = c.unchecked_transaction().map_err(internal)?;
-    tx.execute("DELETE FROM servers WHERE subscription_id=?1", params![id]).map_err(internal)?;
+    let keep: std::collections::HashSet<String> = parsed.iter().map(|p| p.fingerprint.clone()).collect();
     {
+        // Upsert first: ON CONFLICT(fingerprint) keeps existing row ids, so the
+        // saved active_server_id stays valid across subscription refreshes.
         let mut stmt = tx.prepare(
             "INSERT INTO servers(subscription_id,tag,kind,host,port,group_name,raw_json,enabled,fingerprint,updated_at)
              VALUES(?1,?2,?3,?4,?5,?6,?7,1,?8,?9)
@@ -242,6 +252,17 @@ pub async fn refresh_sub(State(state): State<Shared>, headers: HeaderMap, Path(i
         for p in &parsed {
             stmt.execute(params![id, p.tag, p.kind, p.host, p.port, p.group, p.raw_json, p.fingerprint, db::now()]).map_err(internal)?;
         }
+    }
+    let mut stale: Vec<String> = Vec::new();
+    {
+        let mut stmt = tx.prepare("SELECT fingerprint FROM servers WHERE subscription_id=?1").map_err(internal)?;
+        let mut rows = stmt.query_map(params![id], |r| r.get::<_, String>(0)).map_err(internal)?;
+        while let Some(Ok(fp)) = rows.next() {
+            if !keep.contains(&fp) { stale.push(fp); }
+        }
+    }
+    for fp in stale {
+        tx.execute("DELETE FROM servers WHERE subscription_id=?1 AND fingerprint=?2", params![id, fp]).map_err(internal)?;
     }
     tx.commit().map_err(internal)?;
     db::set_sub_result(&c, id, None).map_err(internal)?;
@@ -427,6 +448,12 @@ pub async fn status(State(state): State<Shared>, headers: HeaderMap) -> Result<J
     })))
 }
 
+fn selected_tag(c: &rusqlite::Connection, list: &[ServerRow]) -> Option<String> {
+    let id = get_i64(c, "active_server_id", 0);
+    if id <= 0 { return None; }
+    list.iter().find(|s| s.id == id).map(singbox::runtime_tag)
+}
+
 fn config_servers(c: &rusqlite::Connection, limit: i64) -> anyhow::Result<Vec<ServerRow>> {
     let all = db::all_enabled_servers(c)?;
     let mut stock: Vec<ServerRow> = Vec::new();
@@ -437,7 +464,29 @@ fn config_servers(c: &rusqlite::Connection, limit: i64) -> anyhow::Result<Vec<Se
     rest.sort_by_key(|s| (s.latency_ms.unwrap_or(i64::MAX), s.tag.clone()));
     rest.truncate(limit.clamp(1, 2000) as usize);
     stock.extend(rest);
+    let active_id = get_i64(c, "active_server_id", 0);
+    if active_id > 0 && !stock.iter().any(|s| s.id == active_id) {
+        if let Ok(Some(s)) = db::get_server(c, active_id) { stock.push(s); }
+    }
     Ok(stock)
+}
+
+pub async fn restore_selection(state: &AppState) {
+    reselect_active(state).await;
+}
+
+async fn reselect_active(state: &AppState) {
+    let tag = {
+        let Ok(c) = conn(state) else { return };
+        let id = get_i64(&c, "active_server_id", 0);
+        if id <= 0 { return; }
+        db::get_server(&c, id).ok().flatten().map(|s| singbox::runtime_tag(&s))
+    };
+    let Some(tag) = tag else { return };
+    for _ in 0..6 {
+        if singbox::select(&state.cfg.singbox_conf_dir, &tag).await.is_ok() { return; }
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+    }
 }
 
 async fn run_vpn(state: &AppState, action: &str) -> Result<String, ApiError> {
@@ -452,6 +501,7 @@ async fn run_vpn(state: &AppState, action: &str) -> Result<String, ApiError> {
     if !out.status.success() {
         return Err(ApiError::bad(text));
     }
+    if action == "on" { reselect_active(state).await; }
     Ok(text)
 }
 
@@ -460,8 +510,9 @@ fn ensure_config(state: &AppState, c: &rusqlite::Connection) -> Result<(), ApiEr
     let list = config_servers(c, limit).map_err(internal)?;
     if list.is_empty() { return Err(ApiError::bad("Нет серверов: добавьте подписку или URI")); }
     let split = get_bool(c, "split_ru_direct", true);
-    let rules = get_route_rules(&c);
-            singbox::generate_config(&state.cfg.singbox_conf_dir, &list, split, "127.0.0.1:9090", &rules).map_err(internal)?;
+    let rules = get_route_rules(c);
+    let selected = selected_tag(c, &list);
+    singbox::generate_config(&state.cfg.singbox_conf_dir, &list, split, "127.0.0.1:9090", &rules, selected.as_deref()).map_err(internal)?;
     singbox::check_config(&state.cfg.singbox_bin, &state.cfg.singbox_conf_dir).map_err(internal)?;
     Ok(())
 }
@@ -490,7 +541,21 @@ pub async fn singbox_disconnect(State(state): State<Shared>, headers: HeaderMap)
         let c = conn(&state)?;
         auth::require(&c, &headers, true)?;
     }
-    let out = run_vpn(&state, "off").await?;
+    let script = run_vpn(&state, "off").await;
+    let repair = tokio::task::spawn_blocking(singbox::repair_network).await.map_err(internal)?;
+    let output = match script {
+        Ok(out) => format!("{out}\n{repair}"),
+        Err(e) => format!("VPN-скрипт: {}\n{repair}", e.msg),
+    };
+    Ok(Json(json!({ "ok": true, "output": output })))
+}
+
+pub async fn singbox_repair(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    {
+        let c = conn(&state)?;
+        auth::require(&c, &headers, true)?;
+    }
+    let out = tokio::task::spawn_blocking(singbox::repair_network).await.map_err(internal)?;
     Ok(Json(json!({ "ok": true, "output": out })))
 }
 

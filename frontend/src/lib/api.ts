@@ -28,7 +28,7 @@ export const api = {
     ),
   groups: () => req<string[]>("/api/groups"),
   selectServer: (id: number) =>
-    req<{ ok: boolean; active?: string; error?: string }>("/api/servers/select", {
+    req<{ ok: boolean; active?: string; saved?: boolean; note?: string; error?: string }>("/api/servers/select", {
       method: "POST", body: JSON.stringify({ id }),
     }),
   latency: (id: number) =>
@@ -66,6 +66,8 @@ export const api = {
     req<{ ok: boolean; output: string }>("/api/singbox/restart", { method: "POST" }),
   singboxValidate: () =>
     req<{ ok: boolean; message: string }>("/api/singbox/validate", { method: "POST" }),
+  singboxRepair: () =>
+    req<{ ok: boolean; output: string }>("/api/singbox/repair", { method: "POST" }),
   singboxApply: () =>
     req<{ ok: boolean; output: string }>("/api/singbox/apply", { method: "POST" }),
   rules: () => req<import("./types").Rule[]>("/api/rules"),

@@ -84,6 +84,13 @@ async fn main() -> anyhow::Result<()> {
         let cfg2 = cfg.clone();
         tokio::spawn(async move { update::periodic(cfg2).await; });
     }
+    {
+        let st = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+            api::restore_selection(&st).await;
+        });
+    }
 
     let api = Router::new()
         .route("/me", get(api::me))
@@ -108,6 +115,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/singbox/restart", post(api::singbox_restart))
         .route("/singbox/apply", post(api::singbox_apply))
         .route("/singbox/validate", post(api::singbox_validate))
+        .route("/singbox/repair", post(api::singbox_repair))
         .route("/panel", get(api::panel))
         .route("/panel/wifi", post(api::panel_wifi_update))
         .route("/panel/lan", post(api::panel_lan_update))

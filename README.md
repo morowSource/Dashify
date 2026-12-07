@@ -101,6 +101,24 @@ with SANs `dashify.local`, `localhost`, `192.168.0.1`; add more with
 `DASHIFY_TLS_NAMES=host,ip`. The certificate is self-signed, so browsers warn
 once. The private key is stored in the UBIFS install directory, not on USB.
 
+### VPN selection and repair
+
+The selected server is stored as `settings.active_server_id` and is written as
+the selector default when the config is regenerated. After `vpn.sh on` the panel
+also re-applies the selection through the Clash API, so a restart no longer
+falls back to the first server.
+
+`deploy/repair.sh` (also shipped as `/var/apps/dashify/repair.sh`) stops
+sing-box, removes every `PREROUTING -> SINGBOX` jump and UDP/443 reject rule,
+clears the `SINGBOX` chain, flushes conntrack/route cache and restarts the
+panel. Use it when disconnect leaves the LAN without internet:
+
+```sh
+sh /var/apps/dashify/repair.sh
+# install the corrected vpn.sh as well:
+DASHIFY_REPLACE_VPN=1 sh /var/apps/dashify/repair.sh
+```
+
 ### Updates
 
 The panel checks `https://api.github.com/repos/<repo>/releases/latest`
@@ -109,6 +127,34 @@ Settings → System to see the current/latest version, or enable auto-update to
 apply a verified release after the six-hour check. Applying replaces
 `dashify`, `static/` and `start.sh`, keeps `.prev` copies, and restarts through
 `start.sh`. Rollback is available from the same card.
+
+### Offline deploy (router has no internet)
+
+Build on a machine with the toolchain, then push the already-built tree over
+LAN SSH. No router-side download is needed:
+
+```sh
+./deploy/build-mips.sh
+cp deploy/install-remote.sh out/dashify/
+tar -C out/dashify -cf - . | ssh -p 2222 root@192.168.0.1 \
+  "tar -C /var/apps/dashify -xf - && sh /var/apps/dashify/install-remote.sh"
+```
+
+If the panel is up but the VPN left the LAN without internet, run the repair
+first:
+
+```sh
+ssh -p 2222 root@192.168.0.1 \
+  'DASHIFY_REPLACE_VPN=1 sh /var/apps/dashify/repair.sh'
+```
+
+USB fallback: copy `out/dashify.tar.gz` to the mounted USB stick, then:
+
+```sh
+mkdir -p /var/apps/dashify
+tar -C /var/apps/dashify -xzf /var/mnt/usb1_1/dashify.tar.gz
+sh /var/apps/dashify/install-remote.sh
+```
 
 ## Status and limits
 
@@ -127,6 +173,11 @@ apply a verified release after the six-hour check. Applying replaces
 - Auto-update is opt-in. Release assets are verified against the GitHub API
   digest or the published `.sha256`; rollback keeps `dashify.prev` and
   `static.prev` in the install directory.
+- The updater needs the router to reach `api.github.com`; deploy offline with
+  the tar/SSH command in this file when WAN is down.
+- `deploy/vpn.sh` is a corrected copy of the stock VPN script (idempotent
+  iptables rules, full cleanup, conntrack flush). `deploy/repair.sh` repairs the
+  network without restarting the router.
 
 ## License
 

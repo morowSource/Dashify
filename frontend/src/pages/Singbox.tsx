@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import {
   Check, ChevronDown, ChevronRight, Gauge, Link2, ListFilter, Loader2, Plus, Power,
   PowerOff, RefreshCw, RotateCcw, Search, Server as ServerIcon, Settings2,
-  ShieldCheck, Terminal, Trash2, X, Zap,
+  ShieldCheck, Terminal, Trash2, Wrench, X, Zap,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Server, Settings, Status } from "@/lib/types";
@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n";
 import { BklitChart } from "@/components/BklitChart";
 import { Badge, Button, Card, EmptyState, Input, Label, Modal, Section, Select, Skeleton, Spinner, Switch } from "@/components/ui";
 
-type Action = "connect" | "disconnect" | "restart" | "apply" | "validate" | "select" | "add" | "save" | "delete" | null;
+type Action = "connect" | "disconnect" | "restart" | "apply" | "validate" | "repair" | "select" | "add" | "save" | "delete" | null;
 
 function matchesActive(s: Server, active: string | null) {
   if (!active) return false;
@@ -156,13 +156,15 @@ export default function Singbox() {
   const restart = () => run("restart", () => api.singboxRestart());
   const apply = () => run("apply", () => api.singboxApply());
   const validate = () => run("validate", () => api.singboxValidate());
+  const repair = () => run("repair", () => api.singboxRepair());
 
   const pick = async (s: Server) => {
     setBusy("select"); setErr(null); setMsg(null);
     try {
       const r = await api.selectServer(s.id);
-      if (!r.ok) throw new Error(r.error ?? "Не удалось выбрать");
-      setMsg(`${tr("Активен", "Active")}: ${s.tag}`);
+      if (!r.ok) throw new Error(r.error ?? tr("Не удалось выбрать", "Could not select"));
+      if (r.saved) setMsg(r.note ?? tr("Сервер сохранён; подключите VPN для применения", "Server saved; connect VPN to apply"));
+      else setMsg(`${tr("Активен", "Active")}: ${s.tag}`);
       await loadStatus();
     } catch (e: any) { setErr(e?.message ?? String(e)); }
     finally { setBusy(null); }
@@ -229,10 +231,11 @@ export default function Singbox() {
             <Button variant="ghost" onClick={restart} disabled={busy !== null}>{busy === "restart" ? <Spinner className="h-3.5 w-3.5" /> : <RotateCcw size={14} />} Перезапуск</Button>
             <Button variant="ghost" onClick={validate} disabled={busy !== null}>{busy === "validate" ? <Spinner className="h-3.5 w-3.5" /> : <Check size={14} />} Проверить</Button>
             <Button variant="secondary" onClick={apply} disabled={busy !== null}>{busy === "apply" ? <Spinner className="h-3.5 w-3.5" /> : <Zap size={14} />} Применить</Button>
+            <Button variant="ghost" onClick={repair} disabled={busy !== null}>{busy === "repair" ? <Spinner className="h-3.5 w-3.5" /> : <Wrench size={14} />} Починить сеть</Button>
           </div>
         </div>
         <div className="border-t border-[var(--line)] bg-white/[0.015] px-4 py-2.5 text-[10.5px] text-[var(--dim)]">
-          «Проверить» генерирует конфиг и валидирует его без рестарта. «Подключить» и «Применить» перезапускают sing-box (с бэкапом). «Выбрать» использует Clash API без разрыва, если он включён.
+          «Проверить» генерирует конфиг и валидирует его без рестарта. «Подключить» и «Применить» перезапускают sing-box (с бэкапом). «Выбрать» использует Clash API без разрыва, если он включён. «Починить сеть» останавливает sing-box и снимает redirect/NAT, если после выключения пропал интернет.
         </div>
       </Card>
 
