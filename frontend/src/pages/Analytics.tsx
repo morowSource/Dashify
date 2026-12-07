@@ -119,7 +119,7 @@ export default function Analytics() {
             <div className="flex justify-between border-b border-[var(--line)] py-2 text-[11.5px]"><span className="text-[var(--muted)]">Vendor</span><span className="mono">{panel?.gpon.vendor ?? "—"}</span></div>
             <div className="flex justify-between border-b border-[var(--line)] py-2 text-[11.5px]"><span className="text-[var(--muted)]">SN</span><span className="mono">{panel?.gpon.sn ?? "—"}</span></div>
           </div>
-          <div className="mt-3 text-[10.5px] text-[var(--dim)]">Оптические RX/TX power и температура в этом стоке через OMCI/MIB не отдаются; графики появятся, если найдём вендорский источник.</div>
+          <div className="mt-3 text-[10.5px] text-[var(--dim)]">Оптическая телеметрия (RX/TX power, температура) в стоке недоступна. Показаны только модель, режим, скорость, OLT и SN.</div>
         </Card>
       </Section>
 

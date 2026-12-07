@@ -104,6 +104,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/", get(|| async { Redirect::permanent("/app/") }))
         .route("/login", get(api::login_page).post(api::login_post))
         .route("/forgot", get(api::forgot_page).post(api::forgot_form))
+        .route("/setup", get(api::setup_page).post(api::setup_post))
         .route("/app", get(api::app_index))
         .route("/app/{*path}", get(api::app_index))
         .nest("/api", api)

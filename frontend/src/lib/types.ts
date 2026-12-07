@@ -1,5 +1,5 @@
 export type User = { id: number; username: string; role: string };
-export type Me = { user: User; csrf: string };
+export type Me = { user: User; csrf: string; mode: "simple" | "advanced" };
 
 export type Server = {
   id: number;

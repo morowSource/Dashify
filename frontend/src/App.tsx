@@ -14,14 +14,16 @@ import Analytics from "@/pages/Analytics";
 import Diagnostics from "@/pages/Diagnostics";
 import Users from "@/pages/Users";
 import type { Me } from "@/lib/types";
+import { useMode } from "@/lib/mode";
 
 export default function App() {
   const [me, setMe] = React.useState<Me | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const nav = useNavigate();
+  const { setMode } = useMode();
 
   React.useEffect(() => {
-    api.me().then((m) => { api.setCsrf(m.csrf); setMe(m); }).catch((e) => setError(e?.message ?? "auth"));
+    api.me().then((m) => { api.setCsrf(m.csrf); setMe(m); if (!localStorage.getItem("dashify_mode")) setMode(m.mode); }).catch((e) => setError(e?.message ?? "auth"));
   }, []);
 
   if (error) return <div className="grid min-h-dvh place-items-center text-[13px] text-[var(--muted)]">Нет доступа. <a className="ml-1 text-[var(--accent)]" href="/login">Войти</a></div>;

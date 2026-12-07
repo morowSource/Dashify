@@ -41,6 +41,8 @@ fn get_str(c: &rusqlite::Connection, k: &str) -> String {
 
 pub async fn login_page(State(state): State<Shared>, headers: HeaderMap) -> Response {
     if let Ok(c) = conn(&state) {
+        let count: i64 = c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
+        if count == 0 { return (StatusCode::SEE_OTHER, [(header::LOCATION, "/setup".to_string())]).into_response(); }
         if auth::current_session(&c, &headers).is_some() { return auth::redirect_app(); }
     }
     Html(auth::login_html(None)).into_response()
@@ -77,7 +79,8 @@ pub async fn app_index(State(state): State<Shared>, headers: HeaderMap) -> Respo
 pub async fn me(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let c = conn(&state)?;
     let s = auth::require(&c, &headers, false)?;
-    Ok(Json(json!({ "user": { "id": s.user_id, "username": s.username, "role": s.role }, "csrf": s.csrf })))
+    let mode = get_str(&c, "panel_mode");
+    Ok(Json(json!({ "user": { "id": s.user_id, "username": s.username, "role": s.role }, "csrf": s.csrf, "mode": if mode == "simple" { "simple" } else { "advanced" } })))
 }
 
 pub async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
@@ -1027,4 +1030,31 @@ pub async fn backup_restore(State(state): State<Shared>, headers: HeaderMap, Pat
     if !get_bool(&c, "allow_writes", false) { return Err(ApiError::bad("запись выключена")); }
     crate::backup::restore(&state.cfg.data_dir, &id).map_err(|e| ApiError::bad(e.to_string()))?;
     Ok(Json(json!({ "ok": true, "note": "config.xml восстановлен; для применения может потребоваться перезагрузка" })))
+}
+
+#[derive(Deserialize)]
+pub struct SetupForm { username: String, password: String, confirm: String, mode: Option<String> }
+
+pub async fn setup_page(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    let Ok(c) = conn(&state) else { return Html(auth::setup_html(Some("внутренняя ошибка"))).into_response() };
+    let count: i64 = c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
+    if count > 0 { return auth::redirect_login(); }
+    Html(auth::setup_html(None)).into_response()
+}
+
+pub async fn setup_post(State(state): State<Shared>, Form(f): Form<SetupForm>) -> Response {
+    let Ok(c) = conn(&state) else { return Html(auth::setup_html(Some("внутренняя ошибка"))).into_response() };
+    let count: i64 = c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
+    if count > 0 { return auth::redirect_login(); }
+    if f.username.trim().len() < 3 { return Html(auth::setup_html(Some("логин минимум 3 символа"))).into_response(); }
+    if f.password.len() < 6 { return Html(auth::setup_html(Some("пароль минимум 6 символов"))).into_response(); }
+    if f.password != f.confirm { return Html(auth::setup_html(Some("пароли не совпадают"))).into_response(); }
+    let hash = match auth::hash_password(&f.password) { Ok(h) => h, Err(_) => return Html(auth::setup_html(Some("не удалось создать пароль"))).into_response() };
+    if c.execute("INSERT INTO users(username,password_hash,role,permissions,created_at) VALUES(?1,?2,'admin','[\"all\"]',?3)", rusqlite::params![f.username.trim(), hash, db::now()]).is_err() {
+        return Html(auth::setup_html(Some("не удалось создать пользователя"))).into_response();
+    }
+    let _ = db::set_setting(&c, "panel_mode", if f.mode.as_deref() == Some("simple") { "simple" } else { "advanced" });
+    let id: i64 = c.query_row("SELECT id FROM users WHERE username=?1", rusqlite::params![f.username.trim()], |r| r.get(0)).unwrap_or(0);
+    let Ok((sid, _)) = auth::create_session(&c, id) else { return auth::redirect_login(); };
+    (StatusCode::SEE_OTHER, [(header::SET_COOKIE, auth::session_cookie(&sid)), (header::LOCATION, "/app/".into())]).into_response()
 }

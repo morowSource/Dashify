@@ -41,31 +41,16 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
 pub fn ensure_admin(cfg: &Config, conn: &rusqlite::Connection) -> anyhow::Result<()> {
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))?;
     if count > 0 { return Ok(()); }
-    let (password, generated) = match &cfg.admin_password {
-        Some(p) => (p.clone(), false),
-        None => {
-            use rand::distributions::Alphanumeric;
-            use rand::Rng;
-            let p: String = rand::thread_rng().sample_iter(&Alphanumeric).take(20).map(char::from).collect();
-            (p, true)
-        }
+    let Some(password) = cfg.admin_password.clone() else {
+        // First run: no users; the setup wizard creates the admin.
+        return Ok(());
     };
     let hash = hash_password(&password)?;
     conn.execute(
-        "INSERT INTO users(username,password_hash,role,created_at) VALUES('admin',?1,'admin',?2)",
+        "INSERT INTO users(username,password_hash,role,permissions,created_at) VALUES('admin',?1,'admin','[\"all\"]',?2)",
         params![hash, db::now()],
     )?;
-    if generated {
-        let path = cfg.data_dir.join("initial-password.txt");
-        let body = format!("username: admin\npassword: {password}\n");
-        std::fs::write(&path, body)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        }
-        tracing::warn!("admin created; initial password written to {}", path.display());
-    }
+    tracing::warn!("admin created from DASHIFY_ADMIN_PASSWORD");
     Ok(())
 }
 
@@ -157,6 +142,33 @@ button:hover{{background:#d4ff62}}
   {err}
   <button type="submit">Войти</button>
   <div class="foot"><a href="/forgot" style="color:#c8f751;text-decoration:none">Забыли пароль?</a> · HTTP · только локальная сеть</div>
+</form></body></html>"#)
+}
+
+pub fn setup_html(error: Option<&str>) -> String {
+    let err = error.map(|e| format!("<div class=\"err\">{}</div>", esc(e))).unwrap_or_default();
+    format!(r#"<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashify — первый запуск</title>
+<style>
+:root{{color-scheme:dark}}*{{box-sizing:border-box}}
+body{{margin:0;min-height:100dvh;display:grid;place-items:center;background:#0a0c10;color:#eef0f4;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}}
+.wrap{{width:min(420px,94vw);padding:26px;border:1px solid rgba(255,255,255,.08);border-radius:18px;background:#101318}}
+h1{{font-size:18px;margin:0 0 4px;letter-spacing:-.03em}}p{{margin:0 0 14px;color:#9aa3ae;font-size:12px}}
+label{{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.12em;color:#6b7480;margin:12px 0 5px}}
+input,select{{width:100%;height:40px;border-radius:11px;border:1px solid rgba(255,255,255,.1);background:#14181e;color:#eef0f4;padding:0 11px;outline:none;font-size:13px}}
+button{{margin-top:16px;width:100%;height:42px;border-radius:11px;border:0;background:#c8f751;color:#0a0c10;font-weight:600;cursor:pointer}}
+.err{{margin-top:12px;padding:9px 11px;border-radius:9px;border:1px solid rgba(255,107,107,.25);background:rgba(255,107,107,.07);color:#ff8b8b;font-size:11.5px}}
+.foot{{margin-top:12px;font-size:10.5px;color:#6b7480;text-align:center}}
+</style></head><body><form class="wrap" method="post" action="/setup">
+<h1>Первый запуск</h1><p>Создайте администратора и выберите режим панели.</p>
+<label>Логин</label><input name="username" autocomplete="username" autofocus>
+<label>Пароль</label><input name="password" type="password">
+<label>Повторите пароль</label><input name="confirm" type="password">
+<label>Режим</label><select name="mode"><option value="advanced">Advanced — все разделы</option><option value="simple">Simple — Wi-Fi, WAN, VPN</option></select>
+{err}
+<button type="submit">Создать панель</button>
+<div class="foot">После создания войдите с этим логином и паролем.</div>
 </form></body></html>"#)
 }
 

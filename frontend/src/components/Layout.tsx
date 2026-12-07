@@ -11,17 +11,18 @@ import { useMode } from "@/lib/mode";
 import { useI18n } from "@/lib/i18n";
 
 const nav = [
-  { to: "/", key: "nav.dashboard", icon: LayoutDashboard, always: true, mobile: true },
-  { to: "/singbox", key: "nav.vpn", icon: Zap, always: true, mobile: true },
-  { to: "/network", key: "nav.network", icon: Router, always: true, mobile: true },
-  { to: "/analytics", key: "nav.analytics", icon: BarChart3 },
-  { to: "/diagnostics", key: "nav.diagnostics", icon: Stethoscope },
-  { to: "/servers", key: "nav.servers", icon: Server },
-  { to: "/subscriptions", key: "nav.subscriptions", icon: RadioTower },
-  { to: "/adguard", key: "nav.adguard", icon: Shield },
-  { to: "/users", key: "nav.users", icon: Users, adminOnly: true },
-  { to: "/settings", key: "nav.settings", icon: Settings, always: true, mobile: true },
+  { to: "/", key: "nav.dashboard", icon: LayoutDashboard, group: "main", always: true, mobile: true },
+  { to: "/singbox", key: "nav.vpn", icon: Zap, group: "network", always: true, mobile: true },
+  { to: "/network", key: "nav.network", icon: Router, group: "network", always: true, mobile: true },
+  { to: "/analytics", key: "nav.analytics", icon: BarChart3, group: "network" },
+  { to: "/diagnostics", key: "nav.diagnostics", icon: Stethoscope, group: "network" },
+  { to: "/servers", key: "nav.servers", icon: Server, group: "manage" },
+  { to: "/subscriptions", key: "nav.subscriptions", icon: RadioTower, group: "manage" },
+  { to: "/adguard", key: "nav.adguard", icon: Shield, group: "manage" },
+  { to: "/users", key: "nav.users", icon: Users, group: "manage", adminOnly: true },
+  { to: "/settings", key: "nav.settings", icon: Settings, group: "system", always: true, mobile: true },
 ];
+const GROUPS = ["main", "network", "manage", "system"];
 
 function Brand() {
   return (
@@ -50,14 +51,23 @@ export default function Layout({ user, online, onLogout }: { user: User; online:
       <aside className="hidden md:flex md:flex-col md:border-r md:border-[var(--line)] md:bg-[var(--bg)]/60 md:px-4 md:py-5">
         <Brand />
         <nav className="mt-8 space-y-1">
-          {visible.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => cn(
-              "flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-colors",
-              isActive ? "bg-white/[0.06] text-[var(--text)]" : "text-[var(--muted)] hover:text-[var(--text)] hover:bg-white/[0.035]"
-            )}>
-              <n.icon size={16} /> {t(n.key)}
-            </NavLink>
-          ))}
+          {GROUPS.map((g) => {
+            const items = visible.filter((n) => n.group === g);
+            if (!items.length) return null;
+            return (
+              <div key={g} className="pb-2">
+                <div className="px-3 pb-1 pt-2 text-[9.5px] uppercase tracking-[0.16em] text-[var(--dim)]">{t(`group.${g}`)}</div>
+                {items.map((n) => (
+                  <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => cn(
+                    "flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-colors",
+                    isActive ? "bg-white/[0.06] text-[var(--text)]" : "text-[var(--muted)] hover:text-[var(--text)] hover:bg-white/[0.035]"
+                  )}>
+                    <n.icon size={16} /> {t(n.key)}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="mt-auto space-y-3">
           <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-2.5 text-[11.5px] text-[var(--muted)]">
@@ -113,13 +123,24 @@ export default function Layout({ user, online, onLogout }: { user: User; online:
               <div className="text-[14px] font-semibold">{t("nav.all")}</div>
               <button onClick={() => setAllOpen(false)} className="rounded-lg p-1.5 text-[var(--dim)]"><X size={16} /></button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {visible.map((n) => (
-                <NavLink key={n.to} to={n.to} end={n.to === "/"} onClick={() => setAllOpen(false)}
-                  className={({ isActive }) => cn("flex items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-3 text-[12px]", isActive ? "text-[var(--accent)]" : "text-[var(--muted)]")}>
-                  <n.icon size={16} /> {t(n.key)}
-                </NavLink>
-              ))}
+            <div className="space-y-3">
+              {GROUPS.map((g) => {
+                const items = visible.filter((n) => n.group === g);
+                if (!items.length) return null;
+                return (
+                  <div key={g}>
+                    <div className="mb-1 text-[9.5px] uppercase tracking-[0.16em] text-[var(--dim)]">{t(`group.${g}`)}</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {items.map((n) => (
+                        <NavLink key={n.to} to={n.to} end={n.to === "/"} onClick={() => setAllOpen(false)}
+                          className={({ isActive }) => cn("flex items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-3 text-[12px]", isActive ? "text-[var(--accent)]" : "text-[var(--muted)]")}>
+                          <n.icon size={16} /> {t(n.key)}
+                        </NavLink>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
