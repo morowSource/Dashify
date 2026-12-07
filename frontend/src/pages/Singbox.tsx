@@ -283,24 +283,28 @@ export default function Singbox() {
               {servers.map((s) => {
                 const isActive = matchesActive(s, activeName);
                 return (
-                  <div key={s.id} className={cn("flex items-center gap-3 px-3 py-2.5", isActive && "bg-[var(--accent)]/[0.045]")}>
-                    <div className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg border", isActive ? "border-[var(--accent)]/30 text-[var(--accent)]" : "border-[var(--line)] text-[var(--muted)]")}>
-                      <ServerIcon size={14} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-[12.5px] font-medium">{s.tag}</span>
-                        {isActive && <Badge tone="accent">активен</Badge>}
-                        {!s.enabled && <Badge tone="warn">выкл</Badge>}
+                  <div key={s.id} className={cn("flex flex-wrap items-center gap-2 px-3 py-2.5", isActive && "bg-[var(--accent)]/[0.045]")}>
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg border", isActive ? "border-[var(--accent)]/30 text-[var(--accent)]" : "border-[var(--line)] text-[var(--muted)]")}>
+                        <ServerIcon size={14} />
                       </div>
-                      <div className="mono truncate text-[10px] text-[var(--dim)]">{s.kind} · {s.host}:{s.port}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-[12.5px] font-medium">{s.tag}</span>
+                          {isActive && <Badge tone="accent">активен</Badge>}
+                          {!s.enabled && <Badge tone="warn">выкл</Badge>}
+                        </div>
+                        <div className="mono truncate text-[10px] text-[var(--dim)]">{s.kind} · {s.host}:{s.port}</div>
+                      </div>
                     </div>
-                    {s.latency_ms != null && <Badge tone={s.latency_ms < 120 ? "ok" : s.latency_ms < 300 ? "warn" : "danger"}>{s.latency_ms} ms</Badge>}
-                    <button onClick={() => setModal(s)} className="rounded-lg border border-[var(--line)] p-1.5 text-[var(--dim)] hover:text-[var(--text)]" title="Настройки"><Settings2 size={13} /></button>
-                    <Button size="sm" variant={isActive ? "primary" : "secondary"} disabled={busy !== null} onClick={() => pick(s)}>
-                      {busy === "select" ? <Spinner className="h-3 w-3" /> : isActive ? <Check size={12} /> : null}
-                      {isActive ? "Активен" : "Выбрать"}
-                    </Button>
+                    <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+                      {s.latency_ms != null && <Badge tone={s.latency_ms < 120 ? "ok" : s.latency_ms < 300 ? "warn" : "danger"}>{s.latency_ms} ms</Badge>}
+                      <button onClick={() => setModal(s)} className="rounded-lg border border-[var(--line)] p-1.5 text-[var(--dim)] hover:text-[var(--text)]" title="Настройки"><Settings2 size={13} /></button>
+                      <Button size="sm" variant={isActive ? "primary" : "secondary"} disabled={busy !== null} onClick={() => pick(s)}>
+                        {busy === "select" ? <Spinner className="h-3 w-3" /> : isActive ? <Check size={12} /> : null}
+                        {isActive ? "Активен" : "Выбрать"}
+                      </Button>
+                    </div>
                   </div>
                 );
               })}
