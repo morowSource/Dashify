@@ -78,6 +78,8 @@ export type Settings = {
   refresh_hours: number;
   active_limit: number;
   allow_writes: boolean;
+  auto_update: boolean;
+  tls_exposure: boolean;
 };
 
 export type SingboxLogs = { path: string; lines: string };
@@ -106,3 +108,27 @@ export type DiagPing = { ok: boolean; output: string; simple: boolean };
 export type UserRow = { id: number; username: string; role: string; permissions: string[]; security_question_set: boolean; created_at: string };
 
 export type BackupInfo = { id: string; ts: string };
+
+export type TlsInfo = {
+  enabled: boolean;
+  available: boolean;
+  port: string;
+  fingerprint: string | null;
+  cert_path: string | null;
+  self_signed: boolean;
+  note: string;
+};
+
+export type UpdateStatus = {
+  current: string;
+  latest: string | null;
+  available: boolean;
+  release_url: string | null;
+  notes: string | null;
+  published_at: string | null;
+  asset_url: string | null;
+  digest: string | null;
+  error: string | null;
+  rollback_available: boolean;
+  install_dir: string;
+};

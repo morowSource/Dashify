@@ -2,12 +2,15 @@ import * as React from "react";
 import { AlertTriangle, Play, Stethoscope, Terminal } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMode } from "@/lib/mode";
+import { useI18n } from "@/lib/i18n";
 import { Badge, Button, Card, Input, Label, Section, Spinner } from "@/components/ui";
 
 const SEP = /[\s;|&`$><()\\]/;
 
 export default function Diagnostics() {
   const { mode } = useMode();
+  const { lang } = useI18n();
+  const tr = (ru: string, en: string) => (lang === "en" ? en : ru);
   const [host, setHost] = React.useState("8.8.8.8");
   const [count, setCount] = React.useState(4);
   const [busy, setBusy] = React.useState(false);
@@ -19,15 +22,15 @@ export default function Diagnostics() {
     if (!host.trim()) return;
     if (SEP.test(host.trim())) {
       setErr(mode === "simple"
-        ? "В простом режиме разделители команд и пробелы запрещены."
-        : "Разделители команд и спецсимволы запрещены. Введите только домен или IP.");
+        ? tr("В простом режиме разделители команд и пробелы запрещены.", "Command separators and spaces are blocked in Simple mode.")
+        : tr("Разделители команд и спецсимволы запрещены. Введите только домен или IP.", "Command separators and special characters are blocked. Enter a domain or IP only."));
       return;
     }
     setBusy(true);
     try {
       const r = await api.diagPing({ host: host.trim(), count, simple: mode === "simple" });
       setOut(r.output);
-      if (!r.ok) setErr("ping завершился с ошибкой");
+      if (!r.ok) setErr(tr("ping завершился с ошибкой", "ping failed"));
     } catch (e: any) { setErr(e?.message ?? String(e)); }
     finally { setBusy(false); }
   };

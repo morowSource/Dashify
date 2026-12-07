@@ -8,8 +8,11 @@ mod error;
 mod mib;
 mod singbox;
 mod subscription;
+mod tls;
 mod traffic;
+#[cfg(all(target_arch = "mips", target_endian = "big"))]
 mod timefix;
+mod update;
 
 use std::sync::Arc;
 
@@ -46,9 +49,26 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
+    let tls_enabled = db::open(&cfg.db_path).ok()
+        .and_then(|c| db::get_setting(&c, "tls_exposure").ok().flatten())
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(false);
+    let tls_material = match tls::load_or_create(&cfg.install_dir) {
+        Ok(m) => Some(m),
+        Err(e) => { tracing::warn!("tls disabled: {e:#}"); None }
+    };
+    let tls_port = cfg.https_bind.rsplit(':').next().unwrap_or("8443").to_string();
+    let tls_fingerprint = tls_material.as_ref().map(|m| m.fingerprint.clone());
+    let tls_cert_path = tls_material.as_ref().map(|m| m.cert_path.display().to_string());
+
     let state = Arc::new(api::AppState {
         cfg: cfg.clone(),
         traffic: Mutex::new(traffic::TrafficState::default()),
+        tls_enabled: std::sync::atomic::AtomicBool::new(tls_enabled),
+        tls_listening: std::sync::atomic::AtomicBool::new(false),
+        tls_fingerprint,
+        tls_cert_path,
+        tls_port,
     });
     {
         let data = cfg.data_dir.clone();
@@ -58,6 +78,11 @@ async fn main() -> anyhow::Result<()> {
                 tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
             }
         });
+    }
+
+    {
+        let cfg2 = cfg.clone();
+        tokio::spawn(async move { update::periodic(cfg2).await; });
     }
 
     let api = Router::new()
@@ -88,6 +113,10 @@ async fn main() -> anyhow::Result<()> {
         .route("/panel/lan", post(api::panel_lan_update))
         .route("/panel/wan", post(api::panel_wan_update))
         .route("/panel/firewall", post(api::panel_firewall_update))
+        .route("/tls", get(api::tls_info).post(api::tls_toggle))
+        .route("/update", get(api::update_status))
+        .route("/update/apply", post(api::update_apply))
+        .route("/update/rollback", post(api::update_rollback))
         .route("/wifi/secret", get(api::wifi_secret))
         .route("/diag/ping", post(api::diag_ping))
         .route("/users", get(api::users_list).post(api::user_create))
@@ -116,6 +145,18 @@ async fn main() -> anyhow::Result<()> {
         .fallback_service(ServeDir::new(static_dir.clone()).fallback(ServeFile::new(static_dir.join("index.html"))))
         .with_state(state.clone())
         .layer(TraceLayer::new_for_http());
+
+    let https_app = app.clone().layer(axum::middleware::from_fn_with_state(state.clone(), api::tls_gate));
+    if let Some(material) = tls_material {
+        match tokio::net::TcpListener::bind(&cfg.https_bind).await {
+            Ok(listener_tls) => {
+                state.tls_listening.store(true, std::sync::atomic::Ordering::Relaxed);
+                tracing::info!("Dashify HTTPS on {}", cfg.https_bind);
+                tokio::spawn(tls::serve(listener_tls, https_app, material.acceptor));
+            }
+            Err(e) => tracing::warn!("HTTPS bind {} failed: {e}", cfg.https_bind),
+        }
+    }
 
     let listener_main = tokio::net::TcpListener::bind(&cfg.bind).await?;
     tracing::info!("Dashify listening on {}", cfg.bind);

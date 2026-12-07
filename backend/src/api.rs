@@ -18,10 +18,16 @@ use crate::error::{internal, ApiError};
 use crate::singbox;
 use crate::subscription;
 use crate::traffic::{self, TrafficState};
+use std::sync::atomic::Ordering;
 
 pub struct AppState {
     pub cfg: Config,
     pub traffic: Mutex<TrafficState>,
+    pub tls_enabled: std::sync::atomic::AtomicBool,
+    pub tls_listening: std::sync::atomic::AtomicBool,
+    pub tls_fingerprint: Option<String>,
+    pub tls_cert_path: Option<String>,
+    pub tls_port: String,
 }
 pub type Shared = Arc<AppState>;
 
@@ -40,26 +46,31 @@ fn get_str(c: &rusqlite::Connection, k: &str) -> String {
 }
 
 pub async fn login_page(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    let en = auth::wants_en(&headers);
     if let Ok(c) = conn(&state) {
         let count: i64 = c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
         if count == 0 { return (StatusCode::SEE_OTHER, [(header::LOCATION, "/setup".to_string())]).into_response(); }
         if auth::current_session(&c, &headers).is_some() { return auth::redirect_app(); }
     }
-    Html(auth::login_html(None)).into_response()
+    Html(auth::login_html(None, en)).into_response()
 }
 
-pub async fn login_post(State(state): State<Shared>, Form(form): Form<LoginForm>) -> Response {
-    let Ok(c) = conn(&state) else { return Html(auth::login_html(Some("Внутренняя ошибка"))).into_response() };
+pub async fn login_post(State(state): State<Shared>, headers: HeaderMap, Form(form): Form<LoginForm>) -> Response {
+    let en = auth::wants_en(&headers);
+    let internal_err = if en { "Internal error" } else { "Внутренняя ошибка" };
+    let bad_login = if en { "Wrong username or password" } else { "Неверный логин или пароль" };
+    let session_err = if en { "Could not create session" } else { "Не удалось создать сессию" };
+    let Ok(c) = conn(&state) else { return Html(auth::login_html(Some(internal_err), en)).into_response() };
     let row: Option<(i64, String)> = c.query_row(
         "SELECT id,password_hash FROM users WHERE username=?1",
         params![form.username], |r| Ok((r.get(0)?, r.get(1)?)),
     ).optional().ok().flatten();
-    let Some((id, hash)) = row else { return Html(auth::login_html(Some("Неверный логин или пароль"))).into_response() };
+    let Some((id, hash)) = row else { return Html(auth::login_html(Some(bad_login), en)).into_response() };
     if !auth::verify_password(&form.password, &hash) {
-        return Html(auth::login_html(Some("Неверный логин или пароль"))).into_response();
+        return Html(auth::login_html(Some(bad_login), en)).into_response();
     }
     let Ok((sid, _csrf)) = auth::create_session(&c, id) else {
-        return Html(auth::login_html(Some("Не удалось создать сессию"))).into_response();
+        return Html(auth::login_html(Some(session_err), en)).into_response();
     };
     (
         StatusCode::SEE_OTHER,
@@ -296,6 +307,8 @@ pub struct SettingsOut {
     refresh_hours: i64,
     active_limit: i64,
     allow_writes: bool,
+    auto_update: bool,
+    tls_exposure: bool,
 }
 
 fn settings_out(c: &rusqlite::Connection) -> SettingsOut {
@@ -309,6 +322,8 @@ fn settings_out(c: &rusqlite::Connection) -> SettingsOut {
         refresh_hours: get_i64(c, "refresh_hours", 6),
         active_limit: get_i64(c, "active_limit", 200),
         allow_writes: get_bool(c, "allow_writes", false),
+        auto_update: get_bool(c, "auto_update", false),
+        tls_exposure: get_bool(c, "tls_exposure", false),
     }
 }
 
@@ -329,6 +344,7 @@ pub struct SettingsIn {
     refresh_hours: Option<i64>,
     active_limit: Option<i64>,
     allow_writes: Option<bool>,
+    auto_update: Option<bool>,
 }
 
 pub async fn settings_put(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<SettingsIn>) -> Result<Json<Value>, ApiError> {
@@ -343,6 +359,7 @@ pub async fn settings_put(State(state): State<Shared>, headers: HeaderMap, Json(
     if let Some(v) = b.refresh_hours { db::set_setting(&c, "refresh_hours", &v.to_string()).map_err(internal)?; }
     if let Some(v) = b.active_limit { db::set_setting(&c, "active_limit", &v.to_string()).map_err(internal)?; }
     if let Some(v) = b.allow_writes { db::set_setting(&c, "allow_writes", if v { "true" } else { "false" }).map_err(internal)?; }
+    if let Some(v) = b.auto_update { db::set_setting(&c, "auto_update", if v { "true" } else { "false" }).map_err(internal)?; }
     Ok(Json(json!(settings_out(&c))))
 }
 
@@ -990,21 +1007,35 @@ pub struct ForgotForm {
 }
 
 pub async fn forgot_page(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    let en = auth::wants_en(&headers);
     if let Ok(c) = conn(&state) {
         if auth::current_session(&c, &headers).is_some() { return auth::redirect_app(); }
     }
-    Html(auth::forgot_html(None, false)).into_response()
+    Html(auth::forgot_html(None, false, en)).into_response()
 }
 
-pub async fn forgot_form(State(state): State<Shared>, Form(f): Form<ForgotForm>) -> Response {
-    let Ok(c) = conn(&state) else { return Html(auth::forgot_html(Some("внутренняя ошибка"), false)).into_response() };
+fn reset_error(en: bool, e: &str) -> String {
+    if !en { return e.to_string(); }
+    match e {
+        "пользователь не найден" => "user not found".into(),
+        "новый пароль >= 6" => "new password must be at least 6 characters".into(),
+        "неверные данные восстановления" => "invalid recovery details".into(),
+        "внутренняя ошибка" => "internal error".into(),
+        _ => "password reset failed".into(),
+    }
+}
+
+pub async fn forgot_form(State(state): State<Shared>, headers: HeaderMap, Form(f): Form<ForgotForm>) -> Response {
+    let en = auth::wants_en(&headers);
+    let internal_err = if en { "internal error" } else { "внутренняя ошибка" };
+    let Ok(c) = conn(&state) else { return Html(auth::forgot_html(Some(internal_err), false, en)).into_response() };
     let req = ForgotReq {
         username: f.username, new_password: f.new_password, answer: f.answer,
         model: f.model, mac: f.mac, wifi_password: f.wifi_password,
     };
     match try_reset(&c, &req) {
-        Ok(()) => Html(auth::forgot_html(None, true)).into_response(),
-        Err(e) => Html(auth::forgot_html(Some(&e), false)).into_response(),
+        Ok(()) => Html(auth::forgot_html(None, true, en)).into_response(),
+        Err(e) => Html(auth::forgot_html(Some(&reset_error(en, &e)), false, en)).into_response(),
     }
 }
 
@@ -1036,22 +1067,26 @@ pub async fn backup_restore(State(state): State<Shared>, headers: HeaderMap, Pat
 pub struct SetupForm { username: String, password: String, confirm: String, mode: Option<String> }
 
 pub async fn setup_page(State(state): State<Shared>, headers: HeaderMap) -> Response {
-    let Ok(c) = conn(&state) else { return Html(auth::setup_html(Some("внутренняя ошибка"))).into_response() };
+    let en = auth::wants_en(&headers);
+    let internal_err = if en { "internal error" } else { "внутренняя ошибка" };
+    let Ok(c) = conn(&state) else { return Html(auth::setup_html(Some(internal_err), en)).into_response() };
     let count: i64 = c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
     if count > 0 { return auth::redirect_login(); }
-    Html(auth::setup_html(None)).into_response()
+    Html(auth::setup_html(None, en)).into_response()
 }
 
-pub async fn setup_post(State(state): State<Shared>, Form(f): Form<SetupForm>) -> Response {
-    let Ok(c) = conn(&state) else { return Html(auth::setup_html(Some("внутренняя ошибка"))).into_response() };
+pub async fn setup_post(State(state): State<Shared>, headers: HeaderMap, Form(f): Form<SetupForm>) -> Response {
+    let en = auth::wants_en(&headers);
+    let msg = |ru: &'static str, eng: &'static str| if en { eng } else { ru };
+    let Ok(c) = conn(&state) else { return Html(auth::setup_html(Some(msg("внутренняя ошибка", "internal error")), en)).into_response() };
     let count: i64 = c.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
     if count > 0 { return auth::redirect_login(); }
-    if f.username.trim().len() < 3 { return Html(auth::setup_html(Some("логин минимум 3 символа"))).into_response(); }
-    if f.password.len() < 6 { return Html(auth::setup_html(Some("пароль минимум 6 символов"))).into_response(); }
-    if f.password != f.confirm { return Html(auth::setup_html(Some("пароли не совпадают"))).into_response(); }
-    let hash = match auth::hash_password(&f.password) { Ok(h) => h, Err(_) => return Html(auth::setup_html(Some("не удалось создать пароль"))).into_response() };
+    if f.username.trim().len() < 3 { return Html(auth::setup_html(Some(msg("логин минимум 3 символа", "username must be at least 3 characters")), en)).into_response(); }
+    if f.password.len() < 6 { return Html(auth::setup_html(Some(msg("пароль минимум 6 символов", "password must be at least 6 characters")), en)).into_response(); }
+    if f.password != f.confirm { return Html(auth::setup_html(Some(msg("пароли не совпадают", "passwords do not match")), en)).into_response(); }
+    let hash = match auth::hash_password(&f.password) { Ok(h) => h, Err(_) => return Html(auth::setup_html(Some(msg("не удалось создать пароль", "could not create password")), en)).into_response() };
     if c.execute("INSERT INTO users(username,password_hash,role,permissions,created_at) VALUES(?1,?2,'admin','[\"all\"]',?3)", rusqlite::params![f.username.trim(), hash, db::now()]).is_err() {
-        return Html(auth::setup_html(Some("не удалось создать пользователя"))).into_response();
+        return Html(auth::setup_html(Some(msg("не удалось создать пользователя", "could not create user")), en)).into_response();
     }
     let _ = db::set_setting(&c, "panel_mode", if f.mode.as_deref() == Some("simple") { "simple" } else { "advanced" });
     let id: i64 = c.query_row("SELECT id FROM users WHERE username=?1", rusqlite::params![f.username.trim()], |r| r.get(0)).unwrap_or(0);
@@ -1100,4 +1135,74 @@ pub async fn panel_firewall_update(State(state): State<Shared>, headers: HeaderM
         crate::mib::set_many(&refs)
     }).await.map_err(internal)?.map_err(|e| ApiError::bad(e.to_string()))?;
     Ok(Json(json!({ "ok": true, "note": "Firewall/NAT сохранён; применение может потребовать перезагрузки" })))
+}
+
+// ---- HTTPS / internet exposure -------------------------------------------
+
+pub async fn tls_gate(State(state): State<Shared>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    if !state.tls_enabled.load(Ordering::Relaxed) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    next.run(req).await
+}
+
+pub async fn tls_info(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, false)?;
+    require_admin(&s)?;
+    Ok(Json(json!({
+        "enabled": state.tls_enabled.load(Ordering::Relaxed),
+        "available": state.tls_listening.load(Ordering::Relaxed),
+        "port": state.tls_port,
+        "fingerprint": state.tls_fingerprint,
+        "cert_path": state.tls_cert_path,
+        "self_signed": true,
+        "note": "Self-signed certificate. Browsers will warn once; compare the fingerprint."
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct TlsToggle { enabled: bool, confirm: Option<String> }
+
+pub async fn tls_toggle(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<TlsToggle>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
+    if b.enabled && !state.tls_listening.load(Ordering::Relaxed) {
+        return Err(ApiError::bad("HTTPS listener is not available (port busy?)"));
+    }
+    if b.enabled && b.confirm.as_deref() != Some("I_UNDERSTAND") {
+        return Err(ApiError::bad("confirmation required"));
+    }
+    db::set_setting(&c, "tls_exposure", if b.enabled { "true" } else { "false" }).map_err(internal)?;
+    state.tls_enabled.store(b.enabled, Ordering::Relaxed);
+    tracing::info!("tls exposure set to {enabled}", enabled = b.enabled);
+    Ok(Json(json!({ "ok": true, "enabled": b.enabled })))
+}
+
+// ---- Self-update ---------------------------------------------------------
+
+pub async fn update_status(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, false)?;
+    require_admin(&s)?;
+    Ok(Json(json!(crate::update::status(&state.cfg).await)))
+}
+
+pub async fn update_apply(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
+    if !get_bool(&c, "allow_writes", false) { return Err(ApiError::bad("запись выключена")); }
+    let v = crate::update::apply(&state.cfg).await.map_err(|e| ApiError::bad(format!("{e:#}")))?;
+    Ok(Json(json!({ "ok": true, "version": v, "note": "обновление установлено; панель перезапускается" })))
+}
+
+pub async fn update_rollback(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
+    if !get_bool(&c, "allow_writes", false) { return Err(ApiError::bad("запись выключена")); }
+    crate::update::rollback(&state.cfg).map_err(|e| ApiError::bad(format!("{e:#}")))?;
+    Ok(Json(json!({ "ok": true, "note": "откат выполнен; панель перезапускается" })))
 }

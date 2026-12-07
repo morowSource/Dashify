@@ -39,11 +39,17 @@ function detect(): Lang {
   return (navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en";
 }
 
+function rememberCookie(l: Lang) {
+  document.cookie = `${KEY}=${l}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
+
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = React.useState<Lang>(detect);
-  const setLang = (l: Lang) => { localStorage.setItem(KEY, l); setLangState(l); };
+  const setLang = (l: Lang) => { localStorage.setItem(KEY, l); rememberCookie(l); setLangState(l); };
   const t = (k: string) => dict[lang][k] ?? dict.ru[k] ?? k;
   React.useEffect(() => {
+    rememberCookie(lang);
+    document.documentElement.lang = lang;
     applyDomLang(lang);
     return () => cleanupDomLang();
   }, [lang]);

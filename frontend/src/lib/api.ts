@@ -97,5 +97,11 @@ export const api = {
     req<{ ok: boolean; note: string }>("/api/panel/wan", { method: "POST", body: JSON.stringify(body) }),
   updateFirewall: (body: { upnp?: boolean; dmz?: boolean; dmz_ip?: string; dmz_wan?: string }) =>
     req<{ ok: boolean; note: string }>("/api/panel/firewall", { method: "POST", body: JSON.stringify(body) }),
+  tls: () => req<import("./types").TlsInfo>("/api/tls"),
+  setTls: (enabled: boolean, confirm?: string) =>
+    req<{ ok: boolean; enabled: boolean }>("/api/tls", { method: "POST", body: JSON.stringify({ enabled, confirm }) }),
+  updateStatus: () => req<import("./types").UpdateStatus>("/api/update"),
+  applyUpdate: () => req<{ ok: boolean; version: string; note: string }>("/api/update/apply", { method: "POST" }),
+  rollbackUpdate: () => req<{ ok: boolean; note: string }>("/api/update/rollback", { method: "POST" }),
   logout: () => req<void>("/api/logout", { method: "POST" }),
 };

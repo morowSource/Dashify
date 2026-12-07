@@ -8,7 +8,7 @@ API="https://api.github.com/repos/$REPO/releases/latest"
 JSON="$(curl -fsSL --max-time 20 "$API")" || { echo "update check failed"; exit 1; }
 TAG="$(printf '%s' "$JSON" | sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
 case "$TAG" in
-  "$MODEL"-v*) echo "update available: $TAG" ;;
+  "$MODEL"-v*|v*) echo "update available: $TAG" ;;
   "") echo "no tag_name in response"; exit 1 ;;
   *) echo "ignored release for another model: $TAG"; exit 0 ;;
 esac

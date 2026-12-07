@@ -3,9 +3,12 @@ import { AlertCircle, Clock, Plus, RefreshCw, RadioTower, Trash2 } from "lucide-
 import { api } from "@/lib/api";
 import type { Subscription } from "@/lib/types";
 import { ago } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 import { Badge, Button, Card, EmptyState, Input, Label, Spinner, Switch } from "@/components/ui";
 
 export default function Subscriptions() {
+  const { lang } = useI18n();
+  const tr = (ru: string, en: string) => (lang === "en" ? en : ru);
   const [items, setItems] = React.useState<Subscription[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState<number | null>(null);
@@ -41,7 +44,7 @@ export default function Subscriptions() {
   };
 
   const remove = async (s: Subscription) => {
-    if (!confirm(`Удалить подписку «${s.name}» и её серверы?`)) return;
+    if (!confirm(`${tr("Удалить подписку", "Delete subscription")} «${s.name}»?`)) return;
     setError(null);
     try { await api.deleteSubscription(s.id); await load(); }
     catch (e: any) { setError(e?.message ?? String(e)); }

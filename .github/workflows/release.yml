@@ -1,0 +1,59 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-mips:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Tag matches Cargo version
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' backend/Cargo.toml | head -1)
+          test "$VERSION" = "${GITHUB_REF_NAME#v}" || {
+            echo "Cargo version $VERSION does not match tag $GITHUB_REF_NAME"
+            exit 1
+          }
+
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Zig 0.17.1
+        run: |
+          curl -fsSL https://ziglang.org/download/0.17.1/zig-linux-x86_64-0.17.1.tar.xz -o zig.tar.xz
+          tar -xf zig.tar.xz
+          echo "$PWD/zig-linux-x86_64-0.17.1" >> "$GITHUB_PATH"
+
+      - name: Build MIPS panel
+        run: ./deploy/build-mips.sh
+
+      - name: Package release
+        run: |
+          cd out
+          tar -czf "$GITHUB_WORKSPACE/dashify-mips.tar.gz" dashify static start.sh
+          sha256sum "$GITHUB_WORKSPACE/dashify-mips.tar.gz" > "$GITHUB_WORKSPACE/dashify-mips.tar.gz.sha256"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dashify-mips.tar.gz
+            dashify-mips.tar.gz.sha256
+          generate_release_notes: true

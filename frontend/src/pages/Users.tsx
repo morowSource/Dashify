@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import type { UserRow } from "@/lib/types";
 import { Badge, Button, Card, EmptyState, Input, Label, Modal, Select, Section, Spinner, Switch } from "@/components/ui";
 import { useAsync } from "@/lib/hooks";
+import { useI18n } from "@/lib/i18n";
 
 const ALL_PERMS = [
   ["network.read", "Сеть: чтение"], ["network.write", "Сеть: запись"],
@@ -96,6 +97,8 @@ function PasswordModal({ user, onClose, onSaved }: { user: UserRow; onClose: () 
 }
 
 export default function Users() {
+  const { lang } = useI18n();
+  const tr = (ru: string, en: string) => (lang === "en" ? en : ru);
   const { data, loading, error, refresh } = useAsync<UserRow[]>(() => api.users(), []);
   const [add, setAdd] = React.useState(false);
   const [pwd, setPwd] = React.useState<UserRow | null>(null);
@@ -107,18 +110,18 @@ export default function Users() {
   const [a, setA] = React.useState("");
 
   const del = async (u: UserRow) => {
-    if (!confirm(`Удалить пользователя ${u.username}?`)) return;
+    if (!confirm(`${tr("Удалить пользователя", "Delete user")} ${u.username}?`)) return;
     setErr(null);
     try { await api.deleteUser(u.id); refresh(); } catch (e: any) { setErr(e?.message ?? String(e)); }
   };
   const changePw = async () => {
     setErr(null); setMsg(null);
-    try { await api.changePassword(cur, newPw); setMsg("Пароль изменён"); setCur(""); setNewPw(""); }
+    try { await api.changePassword(cur, newPw); setMsg(tr("Пароль изменён", "Password changed")); setCur(""); setNewPw(""); }
     catch (e: any) { setErr(e?.message ?? String(e)); }
   };
   const saveSecurity = async () => {
     setErr(null); setMsg(null);
-    try { await api.setSecurity(q, a); setMsg("Контрольный вопрос сохранён"); }
+    try { await api.setSecurity(q, a); setMsg(tr("Контрольный вопрос сохранён", "Security question saved")); }
     catch (e: any) { setErr(e?.message ?? String(e)); }
   };
 

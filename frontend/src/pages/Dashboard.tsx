@@ -10,6 +10,7 @@ import { Badge, Button, Card, EmptyState, Modal, Section, Skeleton, Spinner } fr
 import { BklitChart } from "@/components/BklitChart";
 import { QRCodeSVG } from "qrcode.react";
 import { StatusIsland } from "@/components/kokonut/StatusIsland";
+import { useI18n } from "@/lib/i18n";
 
 function MemoryMeter({ value }: { value: number }) {
   const ref = React.useRef<HTMLDivElement>(null);
@@ -34,6 +35,7 @@ function StatCard({ label, value, hint, icon, accent }: { label: string; value: 
 }
 
 export default function Dashboard() {
+  const { lang } = useI18n();
   const [status, setStatus] = React.useState<Status | null>(null);
   const [live, setLive] = React.useState<TrafficLive | null>(null);
   const [servers, setServers] = React.useState<S[]>([]);
@@ -54,7 +56,7 @@ export default function Dashboard() {
 
   const select = async (id: number) => {
     setBusy(true); setErr(null);
-    try { const r = await api.selectServer(id); if (!r.ok) throw new Error(r.error ?? "Не удалось выбрать"); setStatus(await api.status()); }
+    try { const r = await api.selectServer(id); if (!r.ok) throw new Error(r.error ?? (lang === "en" ? "Could not select" : "Не удалось выбрать")); setStatus(await api.status()); }
     catch (e: any) { setErr(e?.message ?? String(e)); }
     finally { setBusy(false); }
   };
@@ -69,7 +71,9 @@ export default function Dashboard() {
 
   const memUsed = status ? Math.max(0, status.mem_total_kb - status.mem_available_kb) : 0;
   const memPct = status && status.mem_total_kb ? (memUsed / status.mem_total_kb) * 100 : 0;
-  const uptime = status ? `${Math.floor(status.uptime_sec / 86400)}д ${Math.floor((status.uptime_sec % 86400) / 3600)}ч` : "—";
+  const uptime = status ? (lang === "en"
+    ? `${Math.floor(status.uptime_sec / 86400)}d ${Math.floor((status.uptime_sec % 86400) / 3600)}h`
+    : `${Math.floor(status.uptime_sec / 86400)}д ${Math.floor((status.uptime_sec % 86400) / 3600)}ч`) : "—";
 
   return (
     <div className="space-y-7">
@@ -99,7 +103,7 @@ export default function Dashboard() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Активный сервер" value={status?.active_server ?? "не выбран"} hint={status?.clash_api ? "Clash API доступен" : "Clash API не включён"} icon={<Gauge size={15} />} accent />
         <StatCard label="Аптайм" value={uptime} hint={status ? `load ${status.load1.toFixed(2)}` : "—"} icon={<Timer size={15} />} />
-        <StatCard label="Память" value={status ? `${pct(memPct)}` : "—"} hint={status ? `${bytes(memUsed * 1024)} из ${bytes(status.mem_total_kb * 1024)}` : "—"} icon={<MemoryStick size={15} />} />
+        <StatCard label="Память" value={status ? `${pct(memPct)}` : "—"} hint={status ? `${bytes(memUsed * 1024)} ${lang === "en" ? "of" : "из"} ${bytes(status.mem_total_kb * 1024)}` : "—"} icon={<MemoryStick size={15} />} />
         <StatCard label="Сейчас" value={live ? bps(live.rx_bps) : "—"} hint={live ? `↑ ${bps(live.tx_bps)}` : "—"} icon={<ArrowDown size={15} />} />
       </div>
 
@@ -152,13 +156,13 @@ export default function Dashboard() {
         </Card>
         <Card className="p-4">
           <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-[var(--dim)]"><Database size={13} /> Подписки</div>
-          <div className="mt-3 flex items-baseline gap-2"><span className="text-[20px] font-semibold">{status?.subscription_count ?? "—"}</span><span className="text-[11px] text-[var(--dim)]">активных</span></div>
-          <div className="mt-1 text-[11.5px] text-[var(--muted)]">{status?.server_count ?? 0} серверов в базе</div>
+          <div className="mt-3 flex items-baseline gap-2"><span className="text-[20px] font-semibold">{status?.subscription_count ?? "—"}</span><span className="text-[11px] text-[var(--dim)]">{lang === "en" ? "active" : "активных"}</span></div>
+          <div className="mt-1 text-[11.5px] text-[var(--muted)]">{status?.server_count ?? 0} {lang === "en" ? "servers in the database" : "серверов в базе"}</div>
         </Card>
         <Card className="p-4">
           <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-[var(--dim)]"><Cpu size={13} /> Система</div>
           <div className="mt-3 text-[12px] text-[var(--muted)]">{status?.kernel ?? "—"}</div>
-          <div className="mt-1 flex items-center gap-2 text-[11px] text-[var(--dim)]"><RefreshCw size={11} /> обновление каждые 5 сек</div>
+          <div className="mt-1 flex items-center gap-2 text-[11px] text-[var(--dim)]"><RefreshCw size={11} /> {lang === "en" ? "updates every 5 s" : "обновление каждые 5 сек"}</div>
         </Card>
         <Card className="p-4">
           <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-[var(--dim)]"><Wifi size={13} /> Wi-Fi доступ</div>

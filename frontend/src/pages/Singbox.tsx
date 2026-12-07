@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import type { Server, Settings, Status } from "@/lib/types";
 import { bps, cn } from "@/lib/utils";
 import { usePolling } from "@/lib/hooks";
+import { useI18n } from "@/lib/i18n";
 import { BklitChart } from "@/components/BklitChart";
 import { Badge, Button, Card, EmptyState, Input, Label, Modal, Section, Select, Skeleton, Spinner, Switch } from "@/components/ui";
 
@@ -27,6 +28,8 @@ function ServerModal({
   onSaved: () => void;
   onDeleted: () => void;
 }) {
+  const { lang } = useI18n();
+  const tr = (ru: string, en: string) => (lang === "en" ? en : ru);
   const [tag, setTag] = React.useState(server.tag);
   const [group, setGroup] = React.useState(server.group_name ?? "");
   const [enabled, setEnabled] = React.useState(!!server.enabled);
@@ -40,7 +43,7 @@ function ServerModal({
     finally { setBusy(false); }
   };
   const del = async () => {
-    if (!confirm(`Удалить сервер «${server.tag}»?`)) return;
+    if (!confirm(`${tr("Удалить сервер", "Delete server")} «${server.tag}»?`)) return;
     setBusy(true); setErr(null);
     try { await api.deleteServer(server.id); onDeleted(); onClose(); }
     catch (e: any) { setErr(e?.message ?? String(e)); }
@@ -77,6 +80,8 @@ function ServerModal({
 }
 
 export default function Singbox() {
+  const { lang } = useI18n();
+  const tr = (ru: string, en: string) => (lang === "en" ? en : ru);
   const [status, setStatus] = React.useState<Status | null>(null);
   const [servers, setServers] = React.useState<Server[]>([]);
   const [groups, setGroups] = React.useState<string[]>([]);
@@ -139,7 +144,7 @@ export default function Singbox() {
     setBusy(action); setErr(null); setMsg(null);
     try {
       const r = await fn();
-      setMsg(r.output?.trim() || "Готово");
+      setMsg(r.output?.trim() || tr("Готово", "Done"));
       await loadStatus();
       if (action !== "select") await loadServers(q, group);
     } catch (e: any) { setErr(e?.message ?? String(e)); }
@@ -157,7 +162,7 @@ export default function Singbox() {
     try {
       const r = await api.selectServer(s.id);
       if (!r.ok) throw new Error(r.error ?? "Не удалось выбрать");
-      setMsg(`Активен: ${s.tag}`);
+      setMsg(`${tr("Активен", "Active")}: ${s.tag}`);
       await loadStatus();
     } catch (e: any) { setErr(e?.message ?? String(e)); }
     finally { setBusy(null); }
@@ -169,7 +174,7 @@ export default function Singbox() {
     try {
       const r = await api.addServer({ uri: uri.trim(), group: uriGroup.trim() || "manual" });
       setUri(""); setAddOpen(false);
-      setMsg(`Добавлен: ${r.tag}`);
+      setMsg(`${tr("Добавлен", "Added")}: ${r.tag}`);
       await loadServers(q, group);
     } catch (e: any) { setErr(e?.message ?? String(e)); }
     finally { setBusy(null); }
@@ -178,7 +183,7 @@ export default function Singbox() {
   const toggleSplit = async (v: boolean) => {
     if (!settings) return;
     setSettings({ ...settings, split_ru_direct: v });
-    try { await api.saveSettings({ split_ru_direct: v }); setMsg("Маршрутизация сохранена. Нажмите «Применить»."); }
+    try { await api.saveSettings({ split_ru_direct: v }); setMsg(tr("Маршрутизация сохранена. Нажмите «Применить».", "Routing saved. Press Apply.")); }
     catch (e: any) { setErr(e?.message ?? String(e)); }
   };
 

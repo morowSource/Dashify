@@ -25,10 +25,11 @@ export function ago(iso: string | null | undefined): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return "—";
   const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
-  if (s < 60) return `${s} сек назад`;
-  if (s < 3600) return `${Math.floor(s / 60)} мин назад`;
-  if (s < 86400) return `${Math.floor(s / 3600)} ч назад`;
-  return `${Math.floor(s / 86400)} дн назад`;
+  const en = typeof document !== "undefined" && document.documentElement.lang === "en";
+  if (s < 60) return en ? `${s}s ago` : `${s} сек назад`;
+  if (s < 3600) return en ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 60)} мин назад`;
+  if (s < 86400) return en ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 3600)} ч назад`;
+  return en ? `${Math.floor(s / 86400)}d ago` : `${Math.floor(s / 86400)} дн назад`;
 }
 
 export type VolumeUnit = "auto" | "MB" | "GB" | "TB";

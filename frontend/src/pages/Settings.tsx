@@ -8,6 +8,7 @@ import { Badge, Button, Card, Input, Label, Modal, Select, Spinner, Switch } fro
 import { useAsync } from "@/lib/hooks";
 import { useMode } from "@/lib/mode";
 import { useI18n } from "@/lib/i18n";
+import { TlsCard, UpdateCard } from "@/components/SystemCards";
 
 type Tab = "general" | "network" | "adguard" | "rules" | "system";
 
@@ -71,17 +72,19 @@ function RulesCard() {
 }
 
 function BackupsCard() {
+  const { lang } = useI18n();
+  const tr = (ru: string, en: string) => (lang === "en" ? en : ru);
   const { data, loading, refresh } = useAsync<BackupInfo[]>(() => api.backups(), []);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
   const create = async () => {
     setBusy(true); setMsg(null); setErr(null);
-    try { const r = await api.createBackup(); setMsg(`создан ${r.id}`); refresh(); }
+    try { const r = await api.createBackup(); setMsg(`${tr("создан", "created")} ${r.id}`); refresh(); }
     catch (e: any) { setErr(e?.message ?? String(e)); } finally { setBusy(false); }
   };
   const restore = async (id: string) => {
-    if (!confirm(`Восстановить ${id}? Текущий config.xml будет перезаписан.`)) return;
+    if (!confirm(`${tr("Восстановить", "Restore")} ${id}? ${tr("Текущий config.xml будет перезаписан.", "The current config.xml will be overwritten.")}`)) return;
     setBusy(true); setMsg(null); setErr(null);
     try { const r = await api.restoreBackup(id); setMsg(r.note); }
     catch (e: any) { setErr(e?.message ?? String(e)); } finally { setBusy(false); }
@@ -208,7 +211,7 @@ export default function SettingsPage({ user }: { user: User }) {
       )}
 
       {tab === "rules" && <RulesCard />}
-      {tab === "system" && <BackupsCard />}
+      {tab === "system" && <div className="space-y-4"><UpdateCard /><TlsCard /><BackupsCard /></div>}
     </div>
   );
 }
