@@ -1058,3 +1058,46 @@ pub async fn setup_post(State(state): State<Shared>, Form(f): Form<SetupForm>) -
     let Ok((sid, _)) = auth::create_session(&c, id) else { return auth::redirect_login(); };
     (StatusCode::SEE_OTHER, [(header::SET_COOKIE, auth::session_cookie(&sid)), (header::LOCATION, "/app/".into())]).into_response()
 }
+
+#[derive(Deserialize)]
+pub struct WanUpdate { dns1: Option<String>, dns2: Option<String> }
+
+pub async fn panel_wan_update(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<WanUpdate>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    auth::require(&c, &headers, true)?;
+    if !get_bool(&c, "allow_writes", false) { return Err(ApiError::bad("запись выключена")); }
+    let mut pairs: Vec<(&'static str, String)> = Vec::new();
+    if let Some(v) = b.dns1.filter(|s| !s.trim().is_empty()) { pairs.push(("DNS1", v)); }
+    if let Some(v) = b.dns2.filter(|s| !s.trim().is_empty()) { pairs.push(("DNS2", v)); }
+    if pairs.is_empty() { return Err(ApiError::bad("нет изменений")); }
+    crate::backup::snapshot(&state.cfg.data_dir, "prewrite").map_err(|e| ApiError::internal(format!("backup: {e}")))?;
+    tokio::task::spawn_blocking(move || {
+        let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        crate::mib::set_many(&refs)
+    }).await.map_err(internal)?.map_err(|e| ApiError::bad(e.to_string()))?;
+    Ok(Json(json!({ "ok": true, "note": "WAN DNS сохранён; применение может потребовать перезагрузки" })))
+}
+
+#[derive(Deserialize)]
+pub struct FirewallUpdate { upnp: Option<bool>, dmz: Option<bool>, dmz_ip: Option<String>, dmz_wan: Option<String> }
+
+pub async fn panel_firewall_update(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<FirewallUpdate>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    auth::require(&c, &headers, true)?;
+    if !get_bool(&c, "allow_writes", false) { return Err(ApiError::bad("запись выключена")); }
+    let mut pairs: Vec<(&'static str, String)> = Vec::new();
+    if let Some(v) = b.upnp { pairs.push(("UPNP", if v { "1" } else { "0" }.to_string())); }
+    if let Some(v) = b.dmz { pairs.push(("DMZ_ENABLE", if v { "1" } else { "0" }.to_string())); }
+    if let Some(v) = b.dmz_ip.filter(|s| !s.trim().is_empty()) {
+        let ip: std::net::Ipv4Addr = v.trim().parse().map_err(|_| ApiError::bad("DMZ IP должен быть IPv4"))?;
+        pairs.push(("DMZ_IP", ip.to_string()));
+    }
+    if let Some(v) = b.dmz_wan.filter(|s| !s.trim().is_empty()) { pairs.push(("DMZ_WAN", v)); }
+    if pairs.is_empty() { return Err(ApiError::bad("нет изменений")); }
+    crate::backup::snapshot(&state.cfg.data_dir, "prewrite").map_err(|e| ApiError::internal(format!("backup: {e}")))?;
+    tokio::task::spawn_blocking(move || {
+        let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        crate::mib::set_many(&refs)
+    }).await.map_err(internal)?.map_err(|e| ApiError::bad(e.to_string()))?;
+    Ok(Json(json!({ "ok": true, "note": "Firewall/NAT сохранён; применение может потребовать перезагрузки" })))
+}

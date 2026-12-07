@@ -86,6 +86,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/panel", get(api::panel))
         .route("/panel/wifi", post(api::panel_wifi_update))
         .route("/panel/lan", post(api::panel_lan_update))
+        .route("/panel/wan", post(api::panel_wan_update))
+        .route("/panel/firewall", post(api::panel_firewall_update))
         .route("/wifi/secret", get(api::wifi_secret))
         .route("/diag/ping", post(api::diag_ping))
         .route("/users", get(api::users_list).post(api::user_create))
