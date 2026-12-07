@@ -77,5 +77,21 @@ export const api = {
     req<{ ok: boolean; note: string }>("/api/panel/wifi", { method: "POST", body: JSON.stringify(body) }),
   updateLan: (body: { ip?: string; subnet?: string; dhcp_start?: string; dhcp_end?: string; lease?: string; domain?: string }) =>
     req<{ ok: boolean; note: string }>("/api/panel/lan", { method: "POST", body: JSON.stringify(body) }),
+  wifiSecret: () => req<import("./types").WifiSecret>("/api/wifi/secret"),
+  diagPing: (body: { host: string; count?: number; simple?: boolean }) =>
+    req<import("./types").DiagPing>("/api/diag/ping", { method: "POST", body: JSON.stringify(body) }),
+  users: () => req<import("./types").UserRow[]>("/api/users"),
+  createUser: (body: { username: string; password: string; role?: string; permissions?: string[]; security_question?: string; security_answer?: string }) =>
+    req<{ ok: boolean }>("/api/users", { method: "POST", body: JSON.stringify(body) }),
+  updateUser: (id: number, body: { password?: string; role?: string; permissions?: string[]; security_question?: string; security_answer?: string }) =>
+    req<{ ok: boolean }>(`/api/users/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteUser: (id: number) => req<{ ok: boolean }>(`/api/users/${id}`, { method: "DELETE" }),
+  changePassword: (current: string, newPassword: string) =>
+    req<{ ok: boolean }>("/api/users/me/password", { method: "POST", body: JSON.stringify({ current, new: newPassword }) }),
+  setSecurity: (question: string, answer: string) =>
+    req<{ ok: boolean }>("/api/users/me/security", { method: "POST", body: JSON.stringify({ question, answer }) }),
+  backups: () => req<import("./types").BackupInfo[]>("/api/backups"),
+  createBackup: () => req<{ ok: boolean; id: string }>("/api/backups", { method: "POST" }),
+  restoreBackup: (id: string) => req<{ ok: boolean; note: string }>(`/api/backups/${id}/restore`, { method: "POST" }),
   logout: () => req<void>("/api/logout", { method: "POST" }),
 };

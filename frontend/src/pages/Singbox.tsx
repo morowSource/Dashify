@@ -10,7 +10,7 @@ import type { Server, Settings, Status } from "@/lib/types";
 import { bps, cn } from "@/lib/utils";
 import { usePolling } from "@/lib/hooks";
 import { BklitChart } from "@/components/BklitChart";
-import { Badge, Button, Card, EmptyState, Input, Label, Section, Select, Skeleton, Spinner, Switch } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Input, Label, Modal, Section, Select, Skeleton, Spinner, Switch } from "@/components/ui";
 
 type Action = "connect" | "disconnect" | "restart" | "apply" | "validate" | "select" | "add" | "save" | "delete" | null;
 
@@ -93,6 +93,7 @@ export default function Singbox() {
   const [modal, setModal] = React.useState<Server | null>(null);
   const [uri, setUri] = React.useState("");
   const [uriGroup, setUriGroup] = React.useState("manual");
+  const [addOpen, setAddOpen] = React.useState(false);
   const [traffic, setTraffic] = React.useState<{ ts: string; rx: number; tx: number }[]>([]);
   const [live, setLive] = React.useState<{ rx: number; tx: number } | null>(null);
 
@@ -166,7 +167,7 @@ export default function Singbox() {
     setBusy("add"); setErr(null); setMsg(null);
     try {
       const r = await api.addServer({ uri: uri.trim(), group: uriGroup.trim() || "manual" });
-      setUri("");
+      setUri(""); setAddOpen(false);
       setMsg(`Добавлен: ${r.tag}`);
       await loadServers(q, group);
     } catch (e: any) { setErr(e?.message ?? String(e)); }
@@ -237,7 +238,7 @@ export default function Singbox() {
       )}
 
       <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-        <Section title="Серверы" hint={`${servers.length} в текущей выборке`} right={<Link to="/subscriptions" className="text-[12px] text-[var(--accent)]">Подписки <ChevronRight size={13} className="inline" /></Link>}>
+        <Section title="Серверы" hint={`${servers.length} в текущей выборке`} right={<div className="flex items-center gap-2"><Link to="/subscriptions" className="text-[12px] text-[var(--accent)]">Подписки <ChevronRight size={13} className="inline" /></Link><Button size="sm" variant="primary" onClick={() => setAddOpen(true)}><Plus size={13} /> Добавить</Button></div>}>
           <Card className="mb-3 p-3">
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="relative flex-1">
@@ -308,14 +309,6 @@ export default function Singbox() {
         </Section>
 
         <div className="space-y-4">
-          <Section title="Добавить сервер" hint="URI: vless / vmess / trojan / ss / hysteria2">
-            <Card className="space-y-3 p-4">
-              <div className="space-y-1.5"><Label>URI</Label><Input value={uri} onChange={(e) => setUri(e.target.value)} placeholder="vless://…" /></div>
-              <div className="space-y-1.5"><Label>Группа</Label><Input value={uriGroup} onChange={(e) => setUriGroup(e.target.value)} placeholder="manual" /></div>
-              <Button variant="primary" size="sm" onClick={addUri} disabled={busy !== null || !uri.trim()}>{busy === "add" ? <Spinner className="h-3.5 w-3.5" /> : <Plus size={13} />} Добавить в базу</Button>
-              <div className="text-[10.5px] text-[var(--dim)]">После добавления нажмите «Применить», чтобы включить сервер в конфиг.</div>
-            </Card>
-          </Section>
 
           <Section title="Маршрутизация">
             <Card className="flex items-center justify-between gap-4 p-4">
@@ -337,6 +330,18 @@ export default function Singbox() {
           </Section>
         </div>
       </div>
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Добавить сервер">
+        <div className="space-y-3">
+          <div className="space-y-1.5"><Label>URI</Label><Input value={uri} onChange={(e) => setUri(e.target.value)} placeholder="vless://…" autoFocus /></div>
+          <div className="space-y-1.5"><Label>Группа</Label><Input value={uriGroup} onChange={(e) => setUriGroup(e.target.value)} placeholder="manual" /></div>
+          <div className="text-[10.5px] text-[var(--dim)]">После добавления нажмите «Применить», чтобы включить сервер в конфиг.</div>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="ghost" size="sm" onClick={() => setAddOpen(false)}>Отмена</Button>
+            <Button variant="primary" size="sm" onClick={addUri} disabled={busy !== null || !uri.trim()}>{busy === "add" ? <Spinner className="h-3.5 w-3.5" /> : <Plus size={13} />} Добавить</Button>
+          </div>
+        </div>
+      </Modal>
 
       {modal && <ServerModal server={modal} onClose={() => setModal(null)} onSaved={() => loadServers(q, group)} onDeleted={() => loadServers(q, group)} />}
     </div>

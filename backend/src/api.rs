@@ -632,6 +632,7 @@ pub async fn panel(State(state): State<Shared>, headers: HeaderMap) -> Result<Js
         "WAN_MODE", "WAN_PHY_PORT", "TOTAL_DOWNSTREAM_BANDWIDTH", "PORT_FW_ENABLE", "DMZ_ENABLE",
         "DMZ_IP", "DMZ_WAN", "UPNP", "ACL_CAPABILITY", "USER_NAME", "NTP_ENABLED", "NTP_SERVER_HOST1",
         "SYSLOG_MODE", "SYSLOG_LOG_LEVEL",
+        "PON_MODE", "PON_SPEED", "GPON_ONU_MODEL", "GPON_SN", "PON_VENDOR_ID", "OMCI_OLT_MODE",
     ];
     let vals = tokio::task::spawn_blocking(move || crate::mib::get_many(&names)).await.map_err(internal)?;
     let map: std::collections::HashMap<String, String> = vals.into_iter().collect();
@@ -661,6 +662,10 @@ pub async fn panel(State(state): State<Shared>, headers: HeaderMap) -> Result<Js
         "port_forward": v("PORT_FW_ENABLE"), "dmz": v("DMZ_ENABLE"), "dmz_ip": v("DMZ_IP"),
         "dmz_wan": v("DMZ_WAN"), "upnp": v("UPNP"), "acl": v("ACL_CAPABILITY"),
     });
+    let gpon = json!({
+        "mode": v("PON_MODE"), "speed": v("PON_SPEED"), "model": v("GPON_ONU_MODEL"),
+        "sn": v("GPON_SN"), "vendor": v("PON_VENDOR_ID"), "olt_mode": v("OMCI_OLT_MODE"),
+    });
     let system = json!({
         "hostname": hostname, "kernel": kernel, "uptime_sec": uptime,
         "mem_total_kb": mem_total, "mem_available_kb": mem_avail, "load1": load1,
@@ -669,7 +674,7 @@ pub async fn panel(State(state): State<Shared>, headers: HeaderMap) -> Result<Js
     });
     Ok(Json(json!({
         "allow_writes": allow_writes,
-        "wifi": wifi, "lan": lan, "wan": wan, "firewall": firewall, "system": system,
+        "wifi": wifi, "lan": lan, "wan": wan, "firewall": firewall, "system": system, "gpon": gpon,
     })))
 }
 
@@ -695,6 +700,7 @@ pub async fn panel_wifi_update(State(state): State<Shared>, headers: HeaderMap, 
     if let Some(ch) = b.channel.filter(|s| !s.trim().is_empty()) { pairs.push((if five { "WLAN1_CHANNEL" } else { "WLAN_CHANNEL" }, ch)); }
     if let Some(h) = b.hidden { pairs.push((if five { "WLAN1_HIDDEN_SSID" } else { "HIDDEN_SSID" }, if h { "1" } else { "0" }.to_string())); }
     if pairs.is_empty() { return Err(ApiError::bad("нет изменений")); }
+    crate::backup::snapshot(&state.cfg.data_dir, "prewrite").map_err(|e| ApiError::internal(format!("backup: {e}")))?;
     tokio::task::spawn_blocking(move || {
         let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
         crate::mib::set_many(&refs)
@@ -726,9 +732,299 @@ pub async fn panel_lan_update(State(state): State<Shared>, headers: HeaderMap, J
     if let Some(v) = b.lease.filter(|s| !s.trim().is_empty()) { pairs.push(("LAN_DHCP_LEASE", v)); }
     if let Some(v) = b.domain.filter(|s| !s.trim().is_empty()) { pairs.push(("LAN_DHCP_DOMAIN", v)); }
     if pairs.is_empty() { return Err(ApiError::bad("нет изменений")); }
+    crate::backup::snapshot(&state.cfg.data_dir, "prewrite").map_err(|e| ApiError::internal(format!("backup: {e}")))?;
     tokio::task::spawn_blocking(move || {
         let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
         crate::mib::set_many(&refs)
     }).await.map_err(internal)?.map_err(|e| ApiError::bad(e.to_string()))?;
     Ok(Json(json!({ "ok": true, "note": "MIB сохранён; для применения LAN может потребоваться перезагрузка" })))
+}
+
+pub async fn wifi_secret(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, false)?;
+    if s.role != "admin" { return Err(ApiError::new(StatusCode::FORBIDDEN, "только администратор")); }
+    let names = ["SSID", "WLAN1_SSID", "WLAN_WPA_PSK", "WLAN1_WPA_PSK"];
+    let vals = tokio::task::spawn_blocking(move || crate::mib::get_many(&names)).await.map_err(internal)?;
+    let map: std::collections::HashMap<String, String> = vals.into_iter().collect();
+    let v = |k: &str| map.get(k).cloned().unwrap_or_default();
+    Ok(Json(json!({
+        "ssid_24": v("SSID"), "ssid_5": v("WLAN1_SSID"),
+        "psk_24": v("WLAN_WPA_PSK"), "psk_5": v("WLAN1_WPA_PSK"),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct PingReq { host: String, count: Option<u8>, simple: Option<bool> }
+
+pub async fn diag_ping(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<PingReq>) -> Result<Json<Value>, ApiError> {
+    {
+        let c = conn(&state)?;
+        auth::require(&c, &headers, true)?;
+    }
+    let host = b.host.trim().to_string();
+    if host.is_empty() || host.len() > 253 {
+        return Err(ApiError::bad("некорректный хост"));
+    }
+    let bad = host.chars().any(|c| !(c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':'));
+    if bad {
+        let sep = host.chars().any(|c| ";|&`$><()\\\n\r\t ".contains(c));
+        let msg = if sep {
+            "Запрещены разделители команд и спецсимволы (; | & ` $ > < и пробелы)."
+        } else {
+            "Разрешены только буквы, цифры, точка, дефис и двоеточие."
+        };
+        return Err(ApiError::bad(msg));
+    }
+    let count = b.count.unwrap_or(4).clamp(1, 10);
+    let out = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("ping").args(["-c", &count.to_string(), "-W", "2", &host]).output()
+    }).await.map_err(internal)?.map_err(internal)?;
+    let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    Ok(Json(json!({ "ok": out.status.success(), "output": text, "simple": b.simple.unwrap_or(true) })))
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct UserRow {
+    pub id: i64,
+    pub username: String,
+    pub role: String,
+    pub permissions: Vec<String>,
+    pub security_question_set: bool,
+    pub created_at: String,
+}
+
+fn permissions_for(role: &str) -> Vec<String> {
+    match role {
+        "admin" => vec!["all".into()],
+        "operator" => vec!["network.read".into(), "network.write".into(), "vpn.manage".into(), "diagnostics.run".into()],
+        _ => vec!["network.read".into(), "diagnostics.run".into()],
+    }
+}
+
+fn require_admin(s: &auth::Session) -> Result<(), ApiError> {
+    if s.role == "admin" { Ok(()) } else { Err(ApiError::new(StatusCode::FORBIDDEN, "только администратор")) }
+}
+
+fn list_users(c: &rusqlite::Connection) -> Result<Vec<UserRow>, ApiError> {
+    let mut stmt = c.prepare("SELECT id,username,role,permissions,security_question,created_at FROM users ORDER BY id").map_err(internal)?;
+    let rows = stmt.query_map([], |r| {
+        let role: String = r.get(2)?;
+        let perms: String = r.get(3).unwrap_or_else(|_| "[]".into());
+        let question: Option<String> = r.get(4).unwrap_or(None);
+        let permissions: Vec<String> = serde_json::from_str(&perms).unwrap_or_else(|_| permissions_for(&role));
+        Ok(UserRow { id: r.get(0)?, username: r.get(1)?, role, permissions, security_question_set: question.map(|q| !q.is_empty()).unwrap_or(false), created_at: r.get(5)? })
+    }).map_err(internal)?.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)?;
+    Ok(rows)
+}
+
+pub async fn users_list(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, false)?;
+    require_admin(&s)?;
+    Ok(Json(json!(list_users(&c)?)))
+}
+
+#[derive(Deserialize)]
+pub struct UserCreate {
+    username: String,
+    password: String,
+    role: Option<String>,
+    permissions: Option<Vec<String>>,
+    security_question: Option<String>,
+    security_answer: Option<String>,
+}
+
+pub async fn user_create(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<UserCreate>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
+    let username = b.username.trim();
+    if username.len() < 3 || b.password.len() < 6 { return Err(ApiError::bad("username >= 3, password >= 6")); }
+    if !["admin", "operator", "viewer"].contains(&b.role.as_deref().unwrap_or("viewer")) { return Err(ApiError::bad("роль")); }
+    let role = b.role.unwrap_or_else(|| "viewer".into());
+    let permissions = b.permissions.unwrap_or_else(|| permissions_for(&role));
+    let hash = auth::hash_password(&b.password).map_err(internal)?;
+    let answer_hash = match b.security_answer.filter(|x| !x.is_empty()) {
+        Some(a) => Some(auth::hash_password(&a).map_err(internal)?),
+        None => None,
+    };
+    c.execute("INSERT INTO users(username,password_hash,role,permissions,security_question,security_answer_hash,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        rusqlite::params![username, hash, role, serde_json::to_string(&permissions).unwrap_or_else(|_| "[]".into()), b.security_question, answer_hash, db::now()])
+        .map_err(|e| ApiError::bad(format!("не удалось создать: {e}")))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct UserUpdate {
+    password: Option<String>,
+    role: Option<String>,
+    permissions: Option<Vec<String>>,
+    security_question: Option<String>,
+    security_answer: Option<String>,
+}
+
+pub async fn user_update(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>, Json(b): Json<UserUpdate>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
+    if let Some(p) = b.password.filter(|p| !p.is_empty()) {
+        if p.len() < 6 { return Err(ApiError::bad("password >= 6")); }
+        let h = auth::hash_password(&p).map_err(internal)?;
+        c.execute("UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3", rusqlite::params![h, db::now(), id]).map_err(internal)?;
+        let _ = c.execute("DELETE FROM sessions WHERE user_id=?1", rusqlite::params![id]);
+    }
+    if let Some(r) = b.role {
+        if !["admin", "operator", "viewer"].contains(&r.as_str()) { return Err(ApiError::bad("роль")); }
+        c.execute("UPDATE users SET role=?1, updated_at=?2 WHERE id=?3", rusqlite::params![r, db::now(), id]).map_err(internal)?;
+    }
+    if let Some(p) = b.permissions {
+        c.execute("UPDATE users SET permissions=?1, updated_at=?2 WHERE id=?3", rusqlite::params![serde_json::to_string(&p).unwrap_or_else(|_| "[]".into()), db::now(), id]).map_err(internal)?;
+    }
+    if let Some(q) = b.security_question {
+        c.execute("UPDATE users SET security_question=?1, updated_at=?2 WHERE id=?3", rusqlite::params![q, db::now(), id]).map_err(internal)?;
+    }
+    if let Some(a) = b.security_answer.filter(|a| !a.is_empty()) {
+        let h = auth::hash_password(&a).map_err(internal)?;
+        c.execute("UPDATE users SET security_answer_hash=?1, updated_at=?2 WHERE id=?3", rusqlite::params![h, db::now(), id]).map_err(internal)?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn user_delete(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
+    if s.user_id == id { return Err(ApiError::bad("нельзя удалить себя")); }
+    let admins: i64 = c.query_row("SELECT COUNT(*) FROM users WHERE role='admin'", [], |r| r.get(0)).unwrap_or(0);
+    let target_admin: i64 = c.query_row("SELECT COUNT(*) FROM users WHERE id=?1 AND role='admin'", rusqlite::params![id], |r| r.get(0)).unwrap_or(0);
+    if admins <= 1 && target_admin > 0 { return Err(ApiError::bad("нельзя удалить последнего администратора")); }
+    c.execute("DELETE FROM users WHERE id=?1", rusqlite::params![id]).map_err(internal)?;
+    c.execute("DELETE FROM sessions WHERE user_id=?1", rusqlite::params![id]).map_err(internal)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct PasswordChange { current: String, new: String }
+
+pub async fn me_password(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<PasswordChange>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    let hash: String = c.query_row("SELECT password_hash FROM users WHERE id=?1", rusqlite::params![s.user_id], |r| r.get(0)).map_err(internal)?;
+    if !auth::verify_password(&b.current, &hash) { return Err(ApiError::bad("текущий пароль неверен")); }
+    if b.new.len() < 6 { return Err(ApiError::bad("новый пароль >= 6")); }
+    let h = auth::hash_password(&b.new).map_err(internal)?;
+    c.execute("UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3", rusqlite::params![h, db::now(), s.user_id]).map_err(internal)?;
+
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct SecuritySet { question: String, answer: String }
+
+pub async fn me_security(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<SecuritySet>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    if b.question.trim().is_empty() || b.answer.trim().len() < 2 { return Err(ApiError::bad("вопрос и ответ обязательны")); }
+    let h = auth::hash_password(b.answer.trim()).map_err(internal)?;
+    c.execute("UPDATE users SET security_question=?1, security_answer_hash=?2, updated_at=?3 WHERE id=?4", rusqlite::params![b.question.trim(), h, db::now(), s.user_id]).map_err(internal)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct ForgotReq {
+    username: String,
+    new_password: String,
+    answer: Option<String>,
+    model: Option<String>,
+    mac: Option<String>,
+    wifi_password: Option<String>,
+}
+
+fn try_reset(c: &rusqlite::Connection, b: &ForgotReq) -> Result<(), String> {
+    let row: Option<(i64, Option<String>, Option<String>)> = c.query_row(
+        "SELECT id,security_question,security_answer_hash FROM users WHERE username=?1",
+        rusqlite::params![b.username.trim()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().map_err(|e| e.to_string())?;
+    let (id, _, answer_hash) = row.ok_or_else(|| "пользователь не найден".to_string())?;
+    if b.new_password.len() < 6 { return Err("новый пароль >= 6".into()); }
+    let mut ok = false;
+    if let (Some(_), Some(h)) = (answer_hash.as_ref(), b.answer.as_ref()) {
+        ok = auth::verify_password(b.answer.as_deref().unwrap_or(""), h);
+    }
+    if !ok {
+        let names = ["GPON_ONU_MODEL", "ELAN_MAC_ADDR", "WLAN_MAC_ADDR", "WLAN_WPA_PSK", "WLAN1_WPA_PSK"];
+        let vals = crate::mib::get_many(&names);
+        let m: std::collections::HashMap<String, String> = vals.into_iter().collect();
+        let norm = |x: &str| x.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_ascii_lowercase();
+        let model_ok = b.model.as_deref().map(|x| x.trim() == m.get("GPON_ONU_MODEL").map(|s| s.as_str()).unwrap_or("")).unwrap_or(false);
+        let mac = b.mac.as_deref().map(norm).unwrap_or_default();
+        let mac_ok = !mac.is_empty() && (norm(m.get("ELAN_MAC_ADDR").map(|s| s.as_str()).unwrap_or("")) == mac || norm(m.get("WLAN_MAC_ADDR").map(|s| s.as_str()).unwrap_or("")) == mac);
+        let wifi = b.wifi_password.as_deref().unwrap_or("");
+        let wifi_ok = !wifi.is_empty() && (wifi == m.get("WLAN_WPA_PSK").map(|s| s.as_str()).unwrap_or("") || wifi == m.get("WLAN1_WPA_PSK").map(|s| s.as_str()).unwrap_or(""));
+        ok = model_ok && mac_ok && wifi_ok;
+    }
+    if !ok { return Err("неверные данные восстановления".into()); }
+    let h = auth::hash_password(&b.new_password).map_err(|e| e.to_string())?;
+    c.execute("UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3", rusqlite::params![h, db::now(), id]).map_err(|e| e.to_string())?;
+    c.execute("DELETE FROM sessions WHERE user_id=?1", rusqlite::params![id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub async fn forgot(State(state): State<Shared>, Json(b): Json<ForgotReq>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    try_reset(&c, &b).map_err(ApiError::bad)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct ForgotForm {
+    username: String,
+    new_password: String,
+    answer: Option<String>,
+    model: Option<String>,
+    mac: Option<String>,
+    wifi_password: Option<String>,
+}
+
+pub async fn forgot_page(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    if let Ok(c) = conn(&state) {
+        if auth::current_session(&c, &headers).is_some() { return auth::redirect_app(); }
+    }
+    Html(auth::forgot_html(None, false)).into_response()
+}
+
+pub async fn forgot_form(State(state): State<Shared>, Form(f): Form<ForgotForm>) -> Response {
+    let Ok(c) = conn(&state) else { return Html(auth::forgot_html(Some("внутренняя ошибка"), false)).into_response() };
+    let req = ForgotReq {
+        username: f.username, new_password: f.new_password, answer: f.answer,
+        model: f.model, mac: f.mac, wifi_password: f.wifi_password,
+    };
+    match try_reset(&c, &req) {
+        Ok(()) => Html(auth::forgot_html(None, true)).into_response(),
+        Err(e) => Html(auth::forgot_html(Some(&e), false)).into_response(),
+    }
+}
+
+pub async fn backups_list(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, false)?;
+    require_admin(&s)?;
+    Ok(Json(json!(crate::backup::list(&state.cfg.data_dir))))
+}
+
+pub async fn backup_create(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
+    let p = crate::backup::snapshot(&state.cfg.data_dir, "manual").map_err(|e| ApiError::bad(e.to_string()))?;
+    Ok(Json(json!({ "ok": true, "id": p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default() })))
+}
+
+pub async fn backup_restore(State(state): State<Shared>, headers: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    let c = conn(&state)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
+    if !get_bool(&c, "allow_writes", false) { return Err(ApiError::bad("запись выключена")); }
+    crate::backup::restore(&state.cfg.data_dir, &id).map_err(|e| ApiError::bad(e.to_string()))?;
+    Ok(Json(json!({ "ok": true, "note": "config.xml восстановлен; для применения может потребоваться перезагрузка" })))
 }

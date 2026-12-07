@@ -53,9 +53,37 @@ pub fn parse(content: &str, sub_name: &str) -> Result<Vec<Parsed>> {
     if t.is_empty() { return Err(anyhow!("пустой ответ подписки")); }
     if t.starts_with('{') || t.starts_with('[') {
         if let Ok(v) = serde_json::from_str::<Value>(t) {
-            if v.get("outbounds").is_some() { return parse_singbox(&v, sub_name); }
+            if v.get("outbounds").is_some() {
+                let mut all = parse_singbox(&v, sub_name).unwrap_or_default();
+                all.extend(parse_xray_config(&v, sub_name));
+                if !all.is_empty() { return Ok(all); }
+            }
             if v.get("proxies").is_some() { return parse_clash(&v, sub_name); }
-            if let Some(arr) = v.as_array() { return parse_singbox(&json!({ "outbounds": arr }), sub_name); }
+            if let Some(arr) = v.as_array() {
+                // Array of full per-server configs (Xray/V2Ray) vs array of sing-box outbounds.
+                let mut all = Vec::new();
+                let mut configs = 0;
+                for cfg in arr {
+                    if cfg.get("outbounds").is_some() {
+                        configs += 1;
+                        if let Ok(mut part) = parse_singbox(cfg, sub_name) { all.append(&mut part); }
+                        all.extend(parse_xray_config(cfg, sub_name));
+                    }
+                }
+                if configs > 0 && !all.is_empty() { return Ok(all); }
+                return parse_singbox(&json!({ "outbounds": arr }), sub_name);
+            }
+            // Subscription format: {"0": {full sing-box config}, "1": {...}, ...}
+            if let Some(obj) = v.as_object() {
+                let mut all = Vec::new();
+                for cfg in obj.values() {
+                    if cfg.get("outbounds").is_some() {
+                        if let Ok(mut part) = parse_singbox(cfg, sub_name) { all.append(&mut part); }
+                        all.extend(parse_xray_config(cfg, sub_name));
+                    }
+                }
+                if !all.is_empty() { return Ok(all); }
+            }
         }
     }
     if let Ok(v) = serde_yaml::from_str::<Value>(t) {
@@ -352,6 +380,137 @@ fn parse_ss(line: &str, idx: usize, group: &str) -> Option<Parsed> {
     Some(Parsed { tag, kind: "shadowsocks".into(), host: host.to_string(), port, group: Some(group.into()), raw_json: raw, fingerprint: fp })
 }
 
+fn xray_tls(stream: &Value) -> Option<Value> {
+    let security = s(stream, "security").unwrap_or_else(|| "none".into());
+    if security == "none" { return None; }
+    let real = stream.get("realitySettings");
+    let tls = stream.get("tlsSettings");
+    let mut t = Map::new();
+    t.insert("enabled".into(), json!(true));
+    let sni = real.and_then(|x| s(x, "serverName")).or_else(|| tls.and_then(|x| s(x, "serverName")));
+    if let Some(v) = sni { t.insert("server_name".into(), json!(v)); }
+    if security == "reality" {
+        let r = real.unwrap_or(&Value::Null);
+        let mut rm = Map::new();
+        rm.insert("enabled".into(), json!(true));
+        if let Some(v) = s(r, "publicKey") { rm.insert("public_key".into(), json!(v)); }
+        if let Some(v) = s(r, "shortId") { rm.insert("short_id".into(), json!(v)); }
+        t.insert("reality".into(), Value::Object(rm));
+        if let Some(fp) = s(r, "fingerprint") {
+            t.insert("utls".into(), json!({ "enabled": true, "fingerprint": fp }));
+        }
+    } else if let Some(fp) = tls.and_then(|x| s(x, "fingerprint")) {
+        t.insert("utls".into(), json!({ "enabled": true, "fingerprint": fp }));
+    }
+    Some(Value::Object(t))
+}
+
+fn xray_transport(stream: &Value) -> Option<Value> {
+    let net = s(stream, "network").unwrap_or_else(|| "tcp".into());
+    if net == "tcp" { return None; }
+    let mut t = Map::new();
+    match net.as_str() {
+        "ws" => {
+            t.insert("type".into(), json!("ws"));
+            if let Some(w) = stream.get("wsSettings") {
+                if let Some(path) = s(w, "path") { t.insert("path".into(), json!(path)); }
+                if let Some(host) = w.get("headers").and_then(|h| h.get("Host")).and_then(|x| x.as_str()) {
+                    t.insert("headers".into(), json!({ "Host": host }));
+                }
+            }
+        }
+        "grpc" => {
+            t.insert("type".into(), json!("grpc"));
+            if let Some(g) = stream.get("grpcSettings") {
+                if let Some(svc) = s(g, "serviceName") { t.insert("service_name".into(), json!(svc)); }
+            }
+        }
+        "http" => {
+            t.insert("type".into(), json!("http"));
+            if let Some(h) = stream.get("httpSettings") {
+                if let Some(path) = s(h, "path") { t.insert("path".into(), json!(path)); }
+                if let Some(host) = h.get("host").and_then(|x| x.as_str()) { t.insert("host".into(), json!([host])); }
+            }
+        }
+        "xhttp" => {
+            // Xray XHTTP is not a native sing-box transport; map the common path/host to HTTP.
+            t.insert("type".into(), json!("http"));
+            if let Some(x) = stream.get("xhttpSettings") {
+                if let Some(path) = s(x, "path") { t.insert("path".into(), json!(path)); }
+                if let Some(host) = s(x, "host") { t.insert("host".into(), json!([host])); }
+            }
+        }
+        _ => { t.insert("type".into(), json!(net)); }
+    }
+    Some(Value::Object(t))
+}
+
+fn parse_xray_config(v: &Value, group: &str) -> Vec<Parsed> {
+    let arr = match v.get("outbounds").and_then(|x| x.as_array()) { Some(a) => a, None => return Vec::new() };
+    let mut out = Vec::new();
+    for (idx, o) in arr.iter().enumerate() {
+        let proto = s(o, "protocol").unwrap_or_default();
+        let settings = o.get("settings").unwrap_or(&Value::Null);
+        let stream = o.get("streamSettings").unwrap_or(&Value::Null);
+        let tls = xray_tls(stream);
+        let transport = xray_transport(stream);
+        match proto.as_str() {
+            "vless" | "vmess" => {
+                let Some(vnext) = settings.get("vnext").and_then(|x| x.as_array()) else { continue };
+                for (j, vn) in vnext.iter().enumerate() {
+                    let Some(host) = s(vn, "address") else { continue };
+                    let Some(port) = i(vn, "port") else { continue };
+                    let users = vn.get("users").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+                    for (k, u) in users.iter().enumerate() {
+                        let Some(uuid) = s(u, "id") else { continue };
+                        let tag = s(o, "tag").unwrap_or_else(|| format!("{group}-{idx}-{j}-{k}"));
+                        let mut m = Map::new();
+                        m.insert("type".into(), json!(proto.clone()));
+                        m.insert("tag".into(), json!(tag.clone()));
+                        m.insert("server".into(), json!(host.clone()));
+                        m.insert("server_port".into(), json!(port));
+                        m.insert("uuid".into(), json!(uuid.clone()));
+                        if let Some(flow) = s(u, "flow") { if !flow.is_empty() { m.insert("flow".into(), json!(flow)); } }
+                        if proto == "vmess" {
+                            m.insert("alter_id".into(), json!(i(u, "alterId").unwrap_or(0)));
+                            if let Some(sec) = s(u, "security") { m.insert("security".into(), json!(sec)); }
+                        }
+                        if let Some(t) = tls.clone() { m.insert("tls".into(), t); }
+                        if let Some(t) = transport.clone() { m.insert("transport".into(), t); }
+                        let val = Value::Object(m);
+                        let raw = match serde_json::to_string(&val) { Ok(x) => x, Err(_) => continue };
+                        let fp = fingerprint(&proto, &host, port, &identity(&val));
+                        out.push(Parsed { tag, kind: proto.clone(), host: host.clone(), port, group: Some(group.into()), raw_json: raw, fingerprint: fp });
+                    }
+                }
+            }
+            "trojan" | "shadowsocks" => {
+                let Some(servers) = settings.get("servers").and_then(|x| x.as_array()) else { continue };
+                for (j, srv) in servers.iter().enumerate() {
+                    let Some(host) = s(srv, "address") else { continue };
+                    let Some(port) = i(srv, "port") else { continue };
+                    let tag = s(o, "tag").unwrap_or_else(|| format!("{group}-{idx}-{j}"));
+                    let mut m = Map::new();
+                    m.insert("type".into(), json!(proto.clone()));
+                    m.insert("tag".into(), json!(tag.clone()));
+                    m.insert("server".into(), json!(host.clone()));
+                    m.insert("server_port".into(), json!(port));
+                    if let Some(pw) = s(srv, "password") { m.insert("password".into(), json!(pw)); }
+                    if proto == "shadowsocks" { if let Some(method) = s(srv, "method") { m.insert("method".into(), json!(method)); } }
+                    if let Some(t) = tls.clone() { m.insert("tls".into(), t); }
+                    if let Some(t) = transport.clone() { m.insert("transport".into(), t); }
+                    let val = Value::Object(m);
+                    let raw = match serde_json::to_string(&val) { Ok(x) => x, Err(_) => continue };
+                    let fp = fingerprint(&proto, &host, port, &identity(&val));
+                    out.push(Parsed { tag, kind: proto.clone(), host: host.clone(), port, group: Some(group.into()), raw_json: raw, fingerprint: fp });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 fn parse_links(text: &str, group: &str) -> Result<Vec<Parsed>> {
     let mut out = Vec::new();
     for (i, line) in text.lines().enumerate() {
@@ -424,6 +583,29 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].kind, "vless");
         assert_eq!(list[1].kind, "trojan");
+    }
+
+    #[test]
+    fn parses_multi_config_json() {
+        let body = r#"{"0":{"outbounds":[{"type":"vless","tag":"a","server":"a.example","server_port":443,"uuid":"11111111-1111-1111-1111-111111111111"}]},"1":{"outbounds":[{"type":"trojan","tag":"b","server":"b.example","server_port":443,"password":"p"}]}}"#;
+        let list = parse(body, "sub").unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[test]
+    fn parses_xray_array_of_configs() {
+        let body = r#"[{"outbounds":[{"protocol":"vless","tag":"a","settings":{"vnext":[{"address":"a.example","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"serverName":"a.example","publicKey":"pk","shortId":"sid"}}}]},{"outbounds":[{"protocol":"vless","tag":"b","settings":{"vnext":[{"address":"b.example","port":443,"users":[{"id":"22222222-2222-2222-2222-222222222222"}]}]},"streamSettings":{"network":"tcp","security":"tls"}}]}]"#;
+        let list = parse(body, "sub").unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[test]
+    fn parses_xray_vless_reality() {
+        let body = r#"{"0":{"outbounds":[{"protocol":"vless","tag":"x","settings":{"vnext":[{"address":"x.example","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111","flow":"xtls-rprx-vision"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"serverName":"x.example","publicKey":"pk","shortId":"sid","fingerprint":"chrome"}}}]}}"#;
+        let list = parse(body, "sub").unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].host, "x.example");
+        assert!(list[0].raw_json.contains("\"reality\""));
     }
 
     #[test]

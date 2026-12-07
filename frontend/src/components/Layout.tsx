@@ -2,8 +2,8 @@ import * as React from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { motion } from "motion/react";
 import {
-  Activity, Gauge, LayoutDashboard, LogOut, RadioTower, Router, Server,
-  Settings, Shield, Wifi, WifiOff, Zap,
+  Activity, BarChart3, Gauge, LayoutDashboard, LayoutGrid, LogOut, Menu, RadioTower,
+  Router, Server, Settings, Shield, Stethoscope, Users, Wifi, WifiOff, X, Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { User } from "@/lib/types";
@@ -11,13 +11,16 @@ import { useMode } from "@/lib/mode";
 import { useI18n } from "@/lib/i18n";
 
 const nav = [
-  { to: "/", key: "nav.dashboard", icon: LayoutDashboard, always: true },
-  { to: "/singbox", key: "nav.vpn", icon: Zap, always: true },
-  { to: "/network", key: "nav.network", icon: Router, always: true },
+  { to: "/", key: "nav.dashboard", icon: LayoutDashboard, always: true, mobile: true },
+  { to: "/singbox", key: "nav.vpn", icon: Zap, always: true, mobile: true },
+  { to: "/network", key: "nav.network", icon: Router, always: true, mobile: true },
+  { to: "/analytics", key: "nav.analytics", icon: BarChart3 },
+  { to: "/diagnostics", key: "nav.diagnostics", icon: Stethoscope },
   { to: "/servers", key: "nav.servers", icon: Server },
   { to: "/subscriptions", key: "nav.subscriptions", icon: RadioTower },
   { to: "/adguard", key: "nav.adguard", icon: Shield },
-  { to: "/settings", key: "nav.settings", icon: Settings, always: true },
+  { to: "/users", key: "nav.users", icon: Users, adminOnly: true },
+  { to: "/settings", key: "nav.settings", icon: Settings, always: true, mobile: true },
 ];
 
 function Brand() {
@@ -38,7 +41,9 @@ export default function Layout({ user, online, onLogout }: { user: User; online:
   const loc = useLocation();
   const { mode } = useMode();
   const { t, lang, setLang } = useI18n();
-  const visible = nav.filter((n) => mode === "advanced" || n.always);
+  const [allOpen, setAllOpen] = React.useState(false);
+  const visible = nav.filter((n) => (mode === "advanced" || n.always) && (!("adminOnly" in n) || !n.adminOnly || user.role === "admin"));
+  const primary = visible.filter((n) => "mobile" in n && n.mobile);
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
@@ -73,30 +78,52 @@ export default function Layout({ user, online, onLogout }: { user: User; online:
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--line)] bg-[var(--bg)]/80 px-4 py-3 backdrop-blur-xl md:hidden">
           <Brand />
           <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+            <button onClick={() => setLang(lang === "ru" ? "en" : "ru")} className="rounded-lg px-1.5 py-1 text-[10px] font-semibold">{lang.toUpperCase()}</button>
             <span className={cn("h-1.5 w-1.5 rounded-full", online ? "bg-[var(--ok)]" : "bg-[var(--danger)]")} />
-            {online ? "online" : "offline"}
           </div>
         </header>
 
         <motion.main key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
-          className="mx-auto w-full max-w-[1200px] px-4 pb-24 pt-5 md:px-8 md:pb-12 md:pt-8">
+          className="mx-auto w-full max-w-[1400px] px-4 pb-24 pt-5 md:px-8 md:pb-12 md:pt-8">
           <Outlet />
         </motion.main>
 
         <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--line)] bg-[var(--bg)]/95 px-2 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-xl md:hidden">
-          <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {visible.map((n) => (
+          <div className="grid grid-cols-5">
+            {primary.slice(0, 4).map((n) => (
               <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => cn(
-                "flex min-w-[62px] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[9px]",
+                "flex flex-col items-center gap-1 rounded-xl py-2 text-[9px]",
                 isActive ? "text-[var(--accent)]" : "text-[var(--dim)]"
               )}>
-                <n.icon size={18} /> {t(n.key)}
+                <n.icon size={19} /> {t(n.key)}
               </NavLink>
             ))}
+            <button onClick={() => setAllOpen(true)} className="flex flex-col items-center gap-1 rounded-xl py-2 text-[9px] text-[var(--dim)]">
+              <LayoutGrid size={19} /> {t("nav.all")}
+            </button>
           </div>
         </nav>
       </div>
+
+      {allOpen && (
+        <div className="fixed inset-0 z-[60] flex items-end bg-black/60 p-3 backdrop-blur-sm md:hidden" onClick={() => setAllOpen(false)}>
+          <div className="card max-h-[78vh] w-full overflow-auto p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <div className="text-[14px] font-semibold">{t("nav.all")}</div>
+              <button onClick={() => setAllOpen(false)} className="rounded-lg p-1.5 text-[var(--dim)]"><X size={16} /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {visible.map((n) => (
+                <NavLink key={n.to} to={n.to} end={n.to === "/"} onClick={() => setAllOpen(false)}
+                  className={({ isActive }) => cn("flex items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-3 text-[12px]", isActive ? "text-[var(--accent)]" : "text-[var(--muted)]")}>
+                  <n.icon size={16} /> {t(n.key)}
+                </NavLink>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

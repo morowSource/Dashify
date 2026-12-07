@@ -36,6 +36,12 @@ pub fn open(path: &std::path::Path) -> Result<Connection> {
     let _ = conn.pragma_update(None, "journal_mode", "WAL");
     let _ = conn.pragma_update(None, "synchronous", "NORMAL");
     conn.execute_batch(include_str!("../migrations/001_init.sql"))?;
+    for sql in [
+        "ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE users ADD COLUMN security_question TEXT",
+        "ALTER TABLE users ADD COLUMN security_answer_hash TEXT",
+        "ALTER TABLE users ADD COLUMN updated_at TEXT",
+    ] { let _ = conn.execute(sql, []); }
     Ok(conn)
 }
 
