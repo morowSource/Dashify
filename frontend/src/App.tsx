@@ -10,6 +10,9 @@ import AdGuard from "@/pages/AdGuard";
 import SettingsPage from "@/pages/Settings";
 import Singbox from "@/pages/Singbox";
 import Network from "@/pages/Network";
+import Analytics from "@/pages/Analytics";
+import Diagnostics from "@/pages/Diagnostics";
+import Users from "@/pages/Users";
 import type { Me } from "@/lib/types";
 
 export default function App() {
@@ -43,6 +46,9 @@ export default function App() {
         <Route index element={<Dashboard />} />
         <Route path="singbox" element={<Singbox />} />
         <Route path="network" element={<Network />} />
+        <Route path="analytics" element={<Analytics />} />
+        <Route path="diagnostics" element={<Diagnostics />} />
+        <Route path="users" element={<Users />} />
         <Route path="servers" element={<Servers />} />
         <Route path="subscriptions" element={<Subscriptions />} />
         <Route path="traffic" element={<Traffic />} />

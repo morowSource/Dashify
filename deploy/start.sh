@@ -1,9 +1,26 @@
 #!/bin/sh
 DIR="${DASHIFY_DIR:-/var/apps/dashify}"
 USB="${DASHIFY_USB:-/var/mnt/usb1_1/dashify}"
-DATA="${DASHIFY_DATA_DIR:-$USB}"
 USBDIR="${USB%/*}"
-if [ ! -d "$USBDIR" ]; then DATA="$DIR"; fi
+DATA="${DASHIFY_DATA_DIR:-$USB}"
+
+if [ "${DASHIFY_WAIT_USB:-0}" != "1" ] && ! grep -q " $USBDIR " /proc/mounts 2>/dev/null; then
+  DASHIFY_WAIT_USB=1; export DASHIFY_WAIT_USB
+  (
+    trap '' HUP
+    i=0
+    while [ $i -lt 20 ]; do
+      grep -q " $USBDIR " /proc/mounts 2>/dev/null && break
+      sleep 1
+      i=$((i+1))
+    done
+    exec "$0"
+  ) &
+  echo "dashify: waiting for USB mount ($USBDIR)"
+  exit 0
+fi
+if ! grep -q " $USBDIR " /proc/mounts 2>/dev/null; then DATA="$DIR"; fi
+
 mkdir -p "$DATA"
 export DASHIFY_DATA_DIR="$DATA"
 export DASHIFY_STATIC="$DIR/static"
@@ -16,7 +33,6 @@ if pidof dashify >/dev/null 2>&1; then
   echo "dashify already running: $(pidof dashify)"
   exit 0
 fi
-# nohup is absent in this busybox; ignored SIGHUP is inherited across exec
 trap '' HUP
 "$DIR/dashify" >> "$DIR/dashify.log" 2>&1 &
 echo $! > "$DIR/dashify.pid"

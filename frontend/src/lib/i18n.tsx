@@ -6,7 +6,8 @@ const KEY = "dashify_lang";
 const dict: Record<Lang, Record<string, string>> = {
   ru: {
     "nav.dashboard": "Обзор", "nav.vpn": "VPN", "nav.network": "Сеть", "nav.servers": "Серверы",
-    "nav.subscriptions": "Подписки", "nav.adguard": "AdGuard", "nav.settings": "Настройки",
+    "nav.subscriptions": "Подписки", "nav.adguard": "AdGuard", "nav.settings": "Настройки", "nav.analytics": "Аналитика", "nav.diagnostics": "Диагностика",
+    "nav.users": "Пользователи", "nav.all": "Все разделы",
     "network.title": "Сеть", "network.wifi": "Wi-Fi", "network.lan": "LAN / DHCP", "network.wan": "WAN",
     "network.firewall": "Firewall", "network.system": "Система", "common.edit": "Изменить",
     "common.save": "Сохранить", "common.cancel": "Отмена", "common.readonly": "Только чтение",
@@ -15,7 +16,8 @@ const dict: Record<Lang, Record<string, string>> = {
   },
   en: {
     "nav.dashboard": "Overview", "nav.vpn": "VPN", "nav.network": "Network", "nav.servers": "Servers",
-    "nav.subscriptions": "Subscriptions", "nav.adguard": "AdGuard", "nav.settings": "Settings",
+    "nav.subscriptions": "Subscriptions", "nav.adguard": "AdGuard", "nav.settings": "Settings", "nav.analytics": "Analytics", "nav.diagnostics": "Diagnostics",
+    "nav.users": "Users", "nav.all": "All sections",
     "network.title": "Network", "network.wifi": "Wi-Fi", "network.lan": "LAN / DHCP", "network.wan": "WAN",
     "network.firewall": "Firewall", "network.system": "System", "common.edit": "Edit",
     "common.save": "Save", "common.cancel": "Cancel", "common.readonly": "Read-only",

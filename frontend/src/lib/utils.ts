@@ -30,3 +30,10 @@ export function ago(iso: string | null | undefined): string {
   if (s < 86400) return `${Math.floor(s / 3600)} ч назад`;
   return `${Math.floor(s / 86400)} дн назад`;
 }
+
+export type VolumeUnit = "auto" | "MB" | "GB" | "TB";
+export function volume(n: number, unit: VolumeUnit): string {
+  if (unit === "auto") return bytes(n);
+  const div = unit === "MB" ? 1024 ** 2 : unit === "GB" ? 1024 ** 3 : 1024 ** 4;
+  return `${(n / div).toFixed(2)} ${unit}`;
+}

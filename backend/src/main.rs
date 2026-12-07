@@ -1,6 +1,7 @@
 mod adguard;
 mod api;
 mod auth;
+mod backup;
 mod config;
 mod db;
 mod error;
@@ -49,6 +50,15 @@ async fn main() -> anyhow::Result<()> {
         cfg: cfg.clone(),
         traffic: Mutex::new(traffic::TrafficState::default()),
     });
+    {
+        let data = cfg.data_dir.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = backup::periodic(&data) { tracing::warn!("backup: {e}"); }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
 
     let api = Router::new()
         .route("/me", get(api::me))
@@ -76,6 +86,15 @@ async fn main() -> anyhow::Result<()> {
         .route("/panel", get(api::panel))
         .route("/panel/wifi", post(api::panel_wifi_update))
         .route("/panel/lan", post(api::panel_lan_update))
+        .route("/wifi/secret", get(api::wifi_secret))
+        .route("/diag/ping", post(api::diag_ping))
+        .route("/users", get(api::users_list).post(api::user_create))
+        .route("/users/{id}", axum::routing::put(api::user_update).delete(api::user_delete))
+        .route("/users/me/password", post(api::me_password))
+        .route("/users/me/security", post(api::me_security))
+        .route("/auth/forgot", post(api::forgot))
+        .route("/backups", get(api::backups_list).post(api::backup_create))
+        .route("/backups/{id}/restore", post(api::backup_restore))
         .route("/rules", get(api::rules_get).post(api::rule_add))
         .route("/rules/{id}", axum::routing::delete(api::rule_delete));
 
@@ -84,6 +103,7 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .route("/", get(|| async { Redirect::permanent("/app/") }))
         .route("/login", get(api::login_page).post(api::login_post))
+        .route("/forgot", get(api::forgot_page).post(api::forgot_form))
         .route("/app", get(api::app_index))
         .route("/app/{*path}", get(api::app_index))
         .nest("/api", api)

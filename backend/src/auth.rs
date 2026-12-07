@@ -156,7 +156,43 @@ button:hover{{background:#d4ff62}}
   <label>Пароль</label><input name="password" type="password" autocomplete="current-password">
   {err}
   <button type="submit">Войти</button>
-  <div class="foot">HTTP · только локальная сеть</div>
+  <div class="foot"><a href="/forgot" style="color:#c8f751;text-decoration:none">Забыли пароль?</a> · HTTP · только локальная сеть</div>
+</form></body></html>"#)
+}
+
+pub fn forgot_html(error: Option<&str>, success: bool) -> String {
+    let msg = if success {
+        "<div class=\"ok\">Пароль изменён. <a href=\"/login\" style=\"color:#c8f751\">Войти</a></div>".to_string()
+    } else if let Some(e) = error {
+        format!("<div class=\"err\">{}</div>", esc(e))
+    } else { String::new() };
+    format!(r#"<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashify — сброс пароля</title>
+<style>
+:root{{color-scheme:dark}}*{{box-sizing:border-box}}
+body{{margin:0;min-height:100dvh;display:grid;place-items:center;background:#0a0c10;color:#eef0f4;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}}
+.wrap{{width:min(440px,94vw);padding:26px;border:1px solid rgba(255,255,255,.08);border-radius:18px;background:#101318}}
+h1{{font-size:18px;margin:0 0 4px;letter-spacing:-.03em}}p{{margin:0 0 14px;color:#9aa3ae;font-size:12px}}
+label{{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.12em;color:#6b7480;margin:12px 0 5px}}
+input{{width:100%;height:40px;border-radius:11px;border:1px solid rgba(255,255,255,.1);background:#14181e;color:#eef0f4;padding:0 11px;outline:none;font-size:13px}}
+button{{margin-top:16px;width:100%;height:42px;border-radius:11px;border:0;background:#c8f751;color:#0a0c10;font-weight:600;cursor:pointer}}
+.sep{{margin:14px 0 4px;font-size:10.5px;color:#6b7480;border-top:1px solid rgba(255,255,255,.08);padding-top:10px}}
+.err{{margin-top:12px;padding:9px 11px;border-radius:9px;border:1px solid rgba(255,107,107,.25);background:rgba(255,107,107,.07);color:#ff8b8b;font-size:11.5px}}
+.ok{{margin-top:12px;padding:9px 11px;border-radius:9px;border:1px solid rgba(126,231,135,.25);background:rgba(126,231,135,.07);color:#7ee787;font-size:11.5px}}
+.foot{{margin-top:12px;font-size:10.5px;color:#6b7480;text-align:center}} .foot a{{color:#c8f751;text-decoration:none}}
+</style></head><body><form class="wrap" method="post" action="/forgot">
+<h1>Сброс пароля</h1><p>Контрольный вопрос или данные с наклейки роутера.</p>
+<label>Логин</label><input name="username" autocomplete="username" autofocus>
+<label>Новый пароль</label><input name="new_password" type="password">
+<label>Ответ на контрольный вопрос</label><input name="answer">
+<div class="sep">или данные роутера</div>
+<label>Модель</label><input name="model" placeholder="804GW-DG">
+<label>MAC с задней крышки</label><input name="mac" placeholder="AA:BB:CC:DD:EE:FF">
+<label>Пароль Wi-Fi</label><input name="wifi_password" type="password">
+{msg}
+<button type="submit">Сбросить пароль</button>
+<div class="foot"><a href="/login">Назад ко входу</a></div>
 </form></body></html>"#)
 }
 

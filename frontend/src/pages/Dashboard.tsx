@@ -1,14 +1,14 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { ArrowDown, ArrowUp, ChevronRight, Cpu, Database, Gauge, MemoryStick, RefreshCw, Server, Timer } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Cpu, Database, Gauge, MemoryStick, RefreshCw, Server, Timer, Wifi } from "lucide-react";
 import { animate } from "animejs";
 import { api } from "@/lib/api";
 import { bytes, bps, cn, pct } from "@/lib/utils";
 import { usePolling } from "@/lib/hooks";
-import type { Server as S, Status, TrafficLive } from "@/lib/types";
-import { Badge, Button, Card, EmptyState, Progress, Section, Skeleton } from "@/components/ui";
-import { BklitChart, Sparkline } from "@/components/BklitChart";
-import MetricCard, { type MetricPoint } from "@/components/kokonut/MetricCard";
+import type { Server as S, Status, TrafficLive, WifiSecret } from "@/lib/types";
+import { Badge, Button, Card, EmptyState, Modal, Section, Skeleton, Spinner } from "@/components/ui";
+import { BklitChart } from "@/components/BklitChart";
+import { QRCodeSVG } from "qrcode.react";
 import { StatusIsland } from "@/components/kokonut/StatusIsland";
 
 function MemoryMeter({ value }: { value: number }) {
@@ -33,30 +33,13 @@ function StatCard({ label, value, hint, icon, accent }: { label: string; value: 
   );
 }
 
-function buildDaily(points: { ts: string; rx: number; tx: number }[], days = 30): MetricPoint[] {
-  const map = new Map<string, { rx: number; tx: number }>();
-  for (const p of points) {
-    const d = p.ts.slice(0, 10);
-    const cur = map.get(d) ?? { rx: 0, tx: 0 };
-    cur.rx += p.rx; cur.tx += p.tx;
-    map.set(d, cur);
-  }
-  const out: MetricPoint[] = [];
-  const now = new Date();
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now); d.setDate(now.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    const v = map.get(key) ?? { rx: 0, tx: 0 };
-    out.push({ date: key, parts: [Math.round(v.rx), Math.round(v.tx)] });
-  }
-  return out;
-}
-
 export default function Dashboard() {
   const [status, setStatus] = React.useState<Status | null>(null);
   const [live, setLive] = React.useState<TrafficLive | null>(null);
   const [servers, setServers] = React.useState<S[]>([]);
-  const [history, setHistory] = React.useState<{ ts: string; rx: number; tx: number }[]>([]);
+  const [wifiOpen, setWifiOpen] = React.useState(false);
+  const [wifi, setWifi] = React.useState<WifiSecret | null>(null);
+  const [wifiLoading, setWifiLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -64,10 +47,6 @@ export default function Dashboard() {
   usePolling(async () => {
     const l = await api.trafficLive();
     setLive(l);
-    setHistory((old) => {
-      const next = [...old, { ts: l.points.at(-1)?.ts ?? new Date().toISOString(), rx: l.rx_bps, tx: l.tx_bps }];
-      return next.slice(-60);
-    });
   }, 3000);
   React.useEffect(() => {
     api.servers("", "", 0, 5).then((r) => setServers(r.items)).catch(() => {});
@@ -80,9 +59,16 @@ export default function Dashboard() {
     finally { setBusy(false); }
   };
 
+  const openWifi = async () => {
+    setWifiOpen(true);
+    if (wifi) return;
+    setWifiLoading(true);
+    try { setWifi(await api.wifiSecret()); } catch {}
+    finally { setWifiLoading(false); }
+  };
+
   const memUsed = status ? Math.max(0, status.mem_total_kb - status.mem_available_kb) : 0;
   const memPct = status && status.mem_total_kb ? (memUsed / status.mem_total_kb) * 100 : 0;
-  const daily = buildDaily(history, 30);
   const uptime = status ? `${Math.floor(status.uptime_sec / 86400)}д ${Math.floor((status.uptime_sec % 86400) / 3600)}ч` : "—";
 
   return (
@@ -117,30 +103,20 @@ export default function Dashboard() {
         <StatCard label="Сейчас" value={live ? bps(live.rx_bps) : "—"} hint={live ? `↑ ${bps(live.tx_bps)}` : "—"} icon={<ArrowDown size={15} />} />
       </div>
 
-      <Section title="Трафик" hint="Живой график, последние 60 замеров" right={<Badge tone="neutral">{status?.hostname ?? "router"}</Badge>}>
-        <div className="grid gap-3 xl:grid-cols-[1.5fr_1fr]">
-          <Card className="p-4">
-            {history.length < 2 ? <Skeleton className="h-[240px]" /> : <BklitChart data={history} height={240} />}
-            <div className="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--line)] pt-3">
-              <div>
-                <div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.12em] text-[var(--dim)]"><ArrowDown size={12} className="text-[var(--accent)]" /> Download</div>
-                <div className="mono mt-1 text-[22px] font-semibold tracking-[-0.03em]">{live ? bps(live.rx_bps) : "—"}</div>
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.12em] text-[var(--dim)]"><ArrowUp size={12} /> Upload</div>
-                <div className="mono mt-1 text-[22px] font-semibold tracking-[-0.03em]">{live ? bps(live.tx_bps) : "—"}</div>
-              </div>
+      <Section title="Скорость" hint="Живой график, последние 60 замеров" right={<Badge tone="neutral">{status?.hostname ?? "router"}</Badge>}>
+        <Card className="p-4">
+          {!live || live.points.length < 2 ? <Skeleton className="h-[240px]" /> : <BklitChart data={live.points.slice(-60)} height={240} />}
+          <div className="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--line)] pt-3">
+            <div>
+              <div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.12em] text-[var(--dim)]"><ArrowDown size={12} className="text-[var(--accent)]" /> Download</div>
+              <div className="mono mt-1 text-[22px] font-semibold tracking-[-0.03em]">{live ? bps(live.rx_bps) : "—"}</div>
             </div>
-          </Card>
-          <MetricCard
-            label="Трафик за 30 дней"
-            segments={["RX", "TX"]}
-            data={daily}
-            periods={[7, 30]}
-            defaultPeriod={7}
-            format="number"
-          />
-        </div>
+            <div>
+              <div className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.12em] text-[var(--dim)]"><ArrowUp size={12} /> Upload</div>
+              <div className="mono mt-1 text-[22px] font-semibold tracking-[-0.03em]">{live ? bps(live.tx_bps) : "—"}</div>
+            </div>
+          </div>
+        </Card>
       </Section>
 
       <Section
@@ -168,7 +144,7 @@ export default function Dashboard() {
         {err && <div className="text-[12px] text-[var(--danger)]">{err}</div>}
       </Section>
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="p-4">
           <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-[var(--dim)]"><MemoryStick size={13} /> RAM</div>
           <div className="mt-3 flex items-baseline gap-2"><span className="text-[20px] font-semibold">{status ? pct(memPct) : "—"}</span><span className="text-[11px] text-[var(--dim)]">использовано</span></div>
@@ -184,7 +160,29 @@ export default function Dashboard() {
           <div className="mt-3 text-[12px] text-[var(--muted)]">{status?.kernel ?? "—"}</div>
           <div className="mt-1 flex items-center gap-2 text-[11px] text-[var(--dim)]"><RefreshCw size={11} /> обновление каждые 5 сек</div>
         </Card>
+        <Card className="p-4">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-[var(--dim)]"><Wifi size={13} /> Wi-Fi доступ</div>
+          <div className="mt-3 text-[12px] text-[var(--muted)]">Пароль и QR для 2.4 и 5 ГГц.</div>
+          <Button size="sm" variant="secondary" className="mt-3" onClick={openWifi}>Показать пароль и QR</Button>
+        </Card>
       </div>
+
+      {wifiOpen && (
+        <Modal open onClose={() => setWifiOpen(false)} title="Wi-Fi доступ">
+          {wifiLoading || !wifi ? <div className="flex items-center gap-2 text-[12px] text-[var(--muted)]"><Spinner /> читаю MIB…</div> : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {[{band:"2.4 ГГц", ssid:wifi.ssid_24, psk:wifi.psk_24},{band:"5 ГГц", ssid:wifi.ssid_5, psk:wifi.psk_5}].map((x) => (
+                <div key={x.band} className="space-y-2 rounded-xl border border-[var(--line)] p-3">
+                  <div className="text-[12px] font-medium">{x.band}</div>
+                  <div className="mono break-all text-[11px] text-[var(--muted)]">{x.ssid}</div>
+                  <div className="mono break-all text-[13px] text-[var(--accent)]">{x.psk || "без пароля"}</div>
+                  {x.psk && <div className="mx-auto w-fit rounded-lg bg-white p-2"><QRCodeSVG value={`WIFI:T:WPA;S:${x.ssid};P:${x.psk};;`} size={150} bgColor="#ffffff" fgColor="#0a0c10" /></div>}
+                </div>
+              ))}
+            </div>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }

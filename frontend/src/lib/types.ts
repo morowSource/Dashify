@@ -96,5 +96,13 @@ export type PanelData = {
   lan: { ip: string; subnet: string; dhcp_enabled: string; dhcp_start: string; dhcp_end: string; lease: string; domain: string; gateway: string; dhcp_mode: string; dns1: string; dns2: string };
   wan: { mode: string; phy_port: string; downstream: string; dns1: string; dns2: string };
   firewall: { port_forward: string; dmz: string; dmz_ip: string; dmz_wan: string; upnp: string; acl: string };
+  gpon: { mode: string; speed: string; model: string; sn: string; vendor: string; olt_mode: string };
   system: { hostname: string; kernel: string; uptime_sec: number; mem_total_kb: number; mem_available_kb: number; load1: number; user: string; ntp: string; ntp_server: string; syslog_mode: string; syslog_level: string };
 };
+
+export type WifiSecret = { ssid_24: string; ssid_5: string; psk_24: string; psk_5: string };
+export type DiagPing = { ok: boolean; output: string; simple: boolean };
+
+export type UserRow = { id: number; username: string; role: string; permissions: string[]; security_question_set: boolean; created_at: string };
+
+export type BackupInfo = { id: string; ts: string };
