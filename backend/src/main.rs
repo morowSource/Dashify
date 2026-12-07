@@ -91,6 +91,22 @@ async fn main() -> anyhow::Result<()> {
             api::restore_selection(&st).await;
         });
     }
+    {
+        let st = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            let enabled = db::open(&st.cfg.db_path).ok()
+                .and_then(|c| db::get_setting(&c, "vpn_autostart").ok().flatten())
+                .map(|v| v == "true" || v == "1")
+                .unwrap_or(false);
+            if enabled {
+                match api::autostart_vpn(&st).await {
+                    Ok(out) => tracing::info!("vpn autostart: {}", out.trim()),
+                    Err(e) => tracing::warn!("vpn autostart failed: {}", e.msg),
+                }
+            }
+        });
+    }
 
     let api = Router::new()
         .route("/me", get(api::me))

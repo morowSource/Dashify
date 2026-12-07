@@ -225,6 +225,12 @@ const pairs: [string, string][] = [
   ["Починить сеть", "Repair network"],
   ["Не удалось выбрать", "Could not select"],
   ["«Проверить» генерирует конфиг и валидирует его без рестарта. «Подключить» и «Применить» перезапускают sing-box (с бэкапом). «Выбрать» использует Clash API без разрыва, если он включён. «Починить сеть» останавливает sing-box и снимает redirect/NAT, если после выключения пропал интернет.", "“Validate” builds and checks the config without a restart. “Connect” and “Apply” restart sing-box (with a backup). “Select” uses the Clash API without dropping the tunnel when it is enabled. “Repair network” stops sing-box and removes redirect/NAT rules if internet is lost after disconnecting."],
+  ["Включать VPN при запуске", "Start VPN on boot"],
+  ["Автоматически поднимать туннель после старта панели.", "Automatically bring the tunnel up after the panel starts."],
+  ["VPN autostart", "VPN autostart"],
+  ["Автозапуск VPN", "Start VPN on boot"],
+  ["Автозапуск VPN сохранён", "VPN autostart saved"],
+  ["Поднимать туннель через 15 секунд после старта панели.", "Bring the tunnel up 15 seconds after the panel starts."],
 ];
 const EN = new Map<string, string>(pairs);
 

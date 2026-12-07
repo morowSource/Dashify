@@ -80,6 +80,7 @@ export type Settings = {
   allow_writes: boolean;
   auto_update: boolean;
   tls_exposure: boolean;
+  vpn_autostart: boolean;
 };
 
 export type SingboxLogs = { path: string; lines: string };

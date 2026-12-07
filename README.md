@@ -106,7 +106,12 @@ once. The private key is stored in the UBIFS install directory, not on USB.
 The selected server is stored as `settings.active_server_id` and is written as
 the selector default when the config is regenerated. After `vpn.sh on` the panel
 also re-applies the selection through the Clash API, so a restart no longer
-falls back to the first server.
+falls back to the first server. Subscription refresh upserts by fingerprint, so
+server ids survive a refresh.
+
+Settings → General has a `vpn_autostart` switch. When enabled, the panel calls
+`vpn.sh on` 15 seconds after startup and then re-applies the saved server. The
+switch defaults to off.
 
 `deploy/repair.sh` (also shipped as `/var/apps/dashify/repair.sh`) stops
 sing-box, removes every `PREROUTING -> SINGBOX` jump and UDP/443 reject rule,

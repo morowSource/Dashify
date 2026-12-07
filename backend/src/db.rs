@@ -60,6 +60,7 @@ pub fn seed_settings(conn: &Connection) -> Result<()> {
         ("refresh_hours", "6"),
         ("active_limit", "200"),
         ("allow_writes", "false"),
+        ("vpn_autostart", "false"),
     ];
     for (k, v) in defaults {
         conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?1,?2)", params![k, v])?;

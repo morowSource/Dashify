@@ -189,6 +189,13 @@ export default function Singbox() {
     catch (e: any) { setErr(e?.message ?? String(e)); }
   };
 
+  const toggleAutostart = async (v: boolean) => {
+    if (!settings) return;
+    setSettings({ ...settings, vpn_autostart: v });
+    try { await api.saveSettings({ vpn_autostart: v }); setMsg(tr("Автозапуск VPN сохранён", "VPN autostart saved")); }
+    catch (e: any) { setErr(e?.message ?? String(e)); }
+  };
+
   const grouped = React.useMemo(() => {
     const m = new Map<string, Server[]>();
     for (const s of servers) { const a = m.get(s.tag) ?? []; a.push(s); m.set(s.tag, a); }
@@ -349,6 +356,13 @@ export default function Singbox() {
                 <div className="text-[10.5px] text-[var(--dim)]">Российские домены мимо VPN, остальное — через выбранный сервер.</div>
               </div>
               <Switch checked={!!settings?.split_ru_direct} onChange={toggleSplit} label=".ru напрямую" />
+            </Card>
+            <Card className="mt-3 flex items-center justify-between gap-4 p-4">
+              <div>
+                <div className="text-[12.5px]">Автозапуск VPN</div>
+                <div className="text-[10.5px] text-[var(--dim)]">Поднимать туннель через 15 секунд после старта панели.</div>
+              </div>
+              <Switch checked={!!settings?.vpn_autostart} onChange={toggleAutostart} label="VPN autostart" />
             </Card>
           </Section>
 

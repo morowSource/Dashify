@@ -47,8 +47,7 @@ jobs:
 
       - name: Package release
         run: |
-          cd out
-          tar -czf "$GITHUB_WORKSPACE/dashify-mips.tar.gz" dashify static start.sh
+          tar -C out/dashify -czf "$GITHUB_WORKSPACE/dashify-mips.tar.gz" dashify static start.sh
           sha256sum "$GITHUB_WORKSPACE/dashify-mips.tar.gz" > "$GITHUB_WORKSPACE/dashify-mips.tar.gz.sha256"
 
       - uses: softprops/action-gh-release@v2

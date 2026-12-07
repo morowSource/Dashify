@@ -330,6 +330,7 @@ pub struct SettingsOut {
     allow_writes: bool,
     auto_update: bool,
     tls_exposure: bool,
+    vpn_autostart: bool,
 }
 
 fn settings_out(c: &rusqlite::Connection) -> SettingsOut {
@@ -345,6 +346,7 @@ fn settings_out(c: &rusqlite::Connection) -> SettingsOut {
         allow_writes: get_bool(c, "allow_writes", false),
         auto_update: get_bool(c, "auto_update", false),
         tls_exposure: get_bool(c, "tls_exposure", false),
+        vpn_autostart: get_bool(c, "vpn_autostart", false),
     }
 }
 
@@ -366,11 +368,13 @@ pub struct SettingsIn {
     active_limit: Option<i64>,
     allow_writes: Option<bool>,
     auto_update: Option<bool>,
+    vpn_autostart: Option<bool>,
 }
 
 pub async fn settings_put(State(state): State<Shared>, headers: HeaderMap, Json(b): Json<SettingsIn>) -> Result<Json<Value>, ApiError> {
     let c = conn(&state)?;
-    auth::require(&c, &headers, true)?;
+    let s = auth::require(&c, &headers, true)?;
+    require_admin(&s)?;
     if let Some(v) = b.split_ru_direct { db::set_setting(&c, "split_ru_direct", if v { "true" } else { "false" }).map_err(internal)?; }
     if let Some(v) = b.singbox_conf_dir { db::set_setting(&c, "singbox_conf_dir", &v).map_err(internal)?; }
     if let Some(v) = b.adguard_url { db::set_setting(&c, "adguard_url", &v).map_err(internal)?; }
@@ -381,6 +385,7 @@ pub async fn settings_put(State(state): State<Shared>, headers: HeaderMap, Json(
     if let Some(v) = b.active_limit { db::set_setting(&c, "active_limit", &v.to_string()).map_err(internal)?; }
     if let Some(v) = b.allow_writes { db::set_setting(&c, "allow_writes", if v { "true" } else { "false" }).map_err(internal)?; }
     if let Some(v) = b.auto_update { db::set_setting(&c, "auto_update", if v { "true" } else { "false" }).map_err(internal)?; }
+    if let Some(v) = b.vpn_autostart { db::set_setting(&c, "vpn_autostart", if v { "true" } else { "false" }).map_err(internal)?; }
     Ok(Json(json!(settings_out(&c))))
 }
 
@@ -473,6 +478,16 @@ fn config_servers(c: &rusqlite::Connection, limit: i64) -> anyhow::Result<Vec<Se
 
 pub async fn restore_selection(state: &AppState) {
     reselect_active(state).await;
+}
+
+/// Used by the boot task: if the user enabled vpn_autostart, generate the
+/// config from the saved selection and call vpn.sh on.
+pub async fn autostart_vpn(state: &AppState) -> Result<String, ApiError> {
+    {
+        let c = conn(state)?;
+        ensure_config(state, &c)?;
+    }
+    run_vpn(state, "on").await
 }
 
 async fn reselect_active(state: &AppState) {

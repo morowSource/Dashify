@@ -122,6 +122,13 @@ export default function SettingsPage({ user }: { user: User }) {
   const [tab, setTab] = React.useState<Tab>("general");
   React.useEffect(() => { if (data) setForm(data); }, [data]);
 
+  const savePatch = async (patch: Partial<Settings>) => {
+    setSaving(true); setMsg(null); setErr(null);
+    try { const next = await api.saveSettings(patch); setForm(next); setMsg("Сохранено"); }
+    catch (e: any) { setErr(e?.message ?? String(e)); }
+    finally { setSaving(false); }
+  };
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form) return;
@@ -168,9 +175,15 @@ export default function SettingsPage({ user }: { user: User }) {
             </div>
             <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--line)] px-3 py-3">
               <div><div className="text-[12.5px]">RW-режим</div><div className="text-[11px] text-[var(--dim)]">Запись Wi‑Fi/LAN; перед каждой записью создаётся снапшот.</div></div>
-              <Switch checked={form.allow_writes} onChange={(v) => setForm({ ...form, allow_writes: v })} label="RW" />
+              <Switch checked={form.allow_writes} onChange={(v) => { setForm({ ...form, allow_writes: v }); void savePatch({ allow_writes: v }); }} label="RW" />
+            </div>
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--line)] px-3 py-3">
+              <div><div className="text-[12.5px]">Включать VPN при запуске</div><div className="text-[11px] text-[var(--dim)]">Автоматически поднимать туннель после старта панели.</div></div>
+              <Switch checked={form.vpn_autostart} onChange={(v) => { setForm({ ...form, vpn_autostart: v }); void savePatch({ vpn_autostart: v }); }} label="VPN autostart" />
             </div>
           </Card>
+          {msg && <div className="text-[11px] text-[var(--ok)]">{msg}</div>}
+          {err && <div className="text-[11px] text-[var(--danger)]">{err}</div>}
         </div>
       )}
 
