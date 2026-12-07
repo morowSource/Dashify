@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink-950: #08090b;
+  --color-ink-900: #0b0c0e;
+  --color-ink-850: #0f1114;
+  --color-ink-800: #121418;
+  --color-ink-750: #171a1f;
+  --color-ink-700: #1d2127;
+  --color-ink-600: #2a2f37;
+  --color-ink-500: #3b424d;
+  --color-ink-400: #6b7280;
+  --color-ink-300: #9aa1ad;
+  --color-ink-200: #c4c9d2;
+  --color-ink-100: #e7e9ed;
+  --color-lime-400: #c8f751;
+  --color-lime-500: #b6e83f;
+  --radius-card: 16px;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0a0c10;
+  --surface: #101318;
+  --surface-2: #14181e;
+  --line: rgba(255,255,255,.065);
+  --line-strong: rgba(255,255,255,.12);
+  --text: #eef0f4;
+  --muted: #9aa3ae;
+  --dim: #6b7480;
+  --accent: #c8f751;
+  --accent-ink: #0a0b0d;
+  --danger: #ff6b6b;
+  --warn: #ffb020;
+  --ok: #7ee787;
+}
+* { box-sizing: border-box; }
+html, body, #root { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: rgba(200,247,81,.28); color: #fff; }
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.card-hover { transition: border-color 180ms ease, transform 180ms ease, background 180ms ease; }
+.card-hover:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.focus-ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+}
+
+/* Cloudflare-like subtle dot grid */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background-image: radial-gradient(rgba(255,255,255,.075) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(1200px 800px at 50% 0%, #000 0%, rgba(0,0,0,.55) 55%, transparent 100%);
+  -webkit-mask-image: radial-gradient(1200px 800px at 50% 0%, #000 0%, rgba(0,0,0,.55) 55%, transparent 100%);
+  opacity: .55;
+}

@@ -1,0 +1,20 @@
+{
+  "name": "Dashify",
+  "short_name": "Dashify",
+  "description": "Панель управления роутером: VPN, подписки, трафик, AdGuard",
+  "start_url": "/app/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#08090b",
+  "theme_color": "#08090b",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

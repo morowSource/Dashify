@@ -1,0 +1,16 @@
+node_modules/
+dist/
+target/
+out/
+*.db
+*.db-wal
+*.db-shm
+initial-password.txt
+dashify.log
+*.log
+secrets/
+backend/.cargo/
+backend/linker-mips.sh
+backend/target/
+
+*.tsbuildinfo
