@@ -446,6 +446,7 @@ fn xray_transport(stream: &Value) -> Option<Value> {
 }
 
 fn parse_xray_config(v: &Value, group: &str) -> Vec<Parsed> {
+    let remarks = s(v, "remarks").or_else(|| s(v, "serverDescription")).unwrap_or_default();
     let arr = match v.get("outbounds").and_then(|x| x.as_array()) { Some(a) => a, None => return Vec::new() };
     let mut out = Vec::new();
     for (idx, o) in arr.iter().enumerate() {
@@ -463,7 +464,7 @@ fn parse_xray_config(v: &Value, group: &str) -> Vec<Parsed> {
                     let users = vn.get("users").and_then(|x| x.as_array()).cloned().unwrap_or_default();
                     for (k, u) in users.iter().enumerate() {
                         let Some(uuid) = s(u, "id") else { continue };
-                        let tag = s(o, "tag").unwrap_or_else(|| format!("{group}-{idx}-{j}-{k}"));
+                        let tag = if !remarks.is_empty() { remarks.clone() } else { s(o, "tag").unwrap_or_else(|| format!("{group}-{idx}-{j}-{k}")) };
                         let mut m = Map::new();
                         m.insert("type".into(), json!(proto.clone()));
                         m.insert("tag".into(), json!(tag.clone()));
@@ -489,7 +490,7 @@ fn parse_xray_config(v: &Value, group: &str) -> Vec<Parsed> {
                 for (j, srv) in servers.iter().enumerate() {
                     let Some(host) = s(srv, "address") else { continue };
                     let Some(port) = i(srv, "port") else { continue };
-                    let tag = s(o, "tag").unwrap_or_else(|| format!("{group}-{idx}-{j}"));
+                    let tag = if !remarks.is_empty() { remarks.clone() } else { s(o, "tag").unwrap_or_else(|| format!("{group}-{idx}-{j}")) };
                     let mut m = Map::new();
                     m.insert("type".into(), json!(proto.clone()));
                     m.insert("tag".into(), json!(tag.clone()));
@@ -597,6 +598,14 @@ mod tests {
         let body = r#"[{"outbounds":[{"protocol":"vless","tag":"a","settings":{"vnext":[{"address":"a.example","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"serverName":"a.example","publicKey":"pk","shortId":"sid"}}}]},{"outbounds":[{"protocol":"vless","tag":"b","settings":{"vnext":[{"address":"b.example","port":443,"users":[{"id":"22222222-2222-2222-2222-222222222222"}]}]},"streamSettings":{"network":"tcp","security":"tls"}}]}]"#;
         let list = parse(body, "sub").unwrap();
         assert_eq!(list.len(), 2);
+    }
+
+    #[test]
+    fn xray_uses_remarks_as_name() {
+        let body = r#"[{"remarks":"NL 📺","outbounds":[{"protocol":"vless","tag":"dec31-tcp","settings":{"vnext":[{"address":"a.example","port":443,"users":[{"id":"11111111-1111-1111-1111-111111111111"}]}]},"streamSettings":{"network":"tcp","security":"reality"}}]}]"#;
+        let list = parse(body, "sub").unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].tag, "NL 📺");
     }
 
     #[test]
