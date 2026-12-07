@@ -1,4 +1,5 @@
 import * as React from "react";
+import { applyDomLang, cleanupDomLang } from "./dom-i18n";
 
 export type Lang = "ru" | "en";
 const KEY = "dashify_lang";
@@ -42,6 +43,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = React.useState<Lang>(detect);
   const setLang = (l: Lang) => { localStorage.setItem(KEY, l); setLangState(l); };
   const t = (k: string) => dict[lang][k] ?? dict.ru[k] ?? k;
+  React.useEffect(() => {
+    applyDomLang(lang);
+    return () => cleanupDomLang();
+  }, [lang]);
   return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
 }
 export const useI18n = () => React.useContext(Ctx);

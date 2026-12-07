@@ -84,6 +84,57 @@ function LanModal({ data, allow, onClose, onSaved }: { data: PanelData["lan"]; a
   );
 }
 
+function WanModal({ data, allow, onClose, onSaved }: { data: PanelData["wan"]; allow: boolean; onClose: () => void; onSaved: () => void }) {
+  const [dns1, setDns1] = React.useState(data.dns1);
+  const [dns2, setDns2] = React.useState(data.dns2);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+  const [msg, setMsg] = React.useState<string | null>(null);
+  const save = async () => {
+    setBusy(true); setErr(null); setMsg(null);
+    try { const r = await api.updateWan({ dns1, dns2 }); setMsg(r.note); onSaved(); }
+    catch (e: any) { setErr(e?.message ?? String(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title="WAN / DNS">
+      <div className="space-y-3">
+        {!allow && <div className="rounded-xl border border-[var(--warn)]/20 bg-[var(--warn)]/5 px-3 py-2 text-[11px] text-[var(--warn)]">Запись выключена.</div>}
+        <div className="space-y-1.5"><Label>DNS1</Label><Input value={dns1} onChange={(e) => setDns1(e.target.value)} disabled={!allow} /></div>
+        <div className="space-y-1.5"><Label>DNS2</Label><Input value={dns2} onChange={(e) => setDns2(e.target.value)} disabled={!allow} /></div>
+        {msg && <div className="text-[11px] text-[var(--ok)]">{msg}</div>}{err && <div className="text-[11px] text-[var(--danger)]">{err}</div>}
+        <div className="flex justify-end gap-2"><Button variant="ghost" size="sm" onClick={onClose}>Отмена</Button><Button variant="primary" size="sm" onClick={save} disabled={!allow || busy}>{busy ? <Spinner className="h-3.5 w-3.5" /> : <Edit3 size={13} />} Сохранить</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function FwModal({ data, allow, onClose, onSaved }: { data: PanelData["firewall"]; allow: boolean; onClose: () => void; onSaved: () => void }) {
+  const [upnp, setUpnp] = React.useState(data.upnp === "1");
+  const [dmz, setDmz] = React.useState(data.dmz === "1");
+  const [ip, setIp] = React.useState(data.dmz_ip);
+  const [wan, setWan] = React.useState(data.dmz_wan);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+  const [msg, setMsg] = React.useState<string | null>(null);
+  const save = async () => {
+    setBusy(true); setErr(null); setMsg(null);
+    try { const r = await api.updateFirewall({ upnp, dmz, dmz_ip: ip, dmz_wan: wan }); setMsg(r.note); onSaved(); }
+    catch (e: any) { setErr(e?.message ?? String(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title="Firewall / NAT">
+      <div className="space-y-3">
+        {!allow && <div className="rounded-xl border border-[var(--warn)]/20 bg-[var(--warn)]/5 px-3 py-2 text-[11px] text-[var(--warn)]">Запись выключена.</div>}
+        <div className="flex items-center justify-between rounded-xl border border-[var(--line)] px-3 py-2.5"><span className="text-[12px]">UPnP</span><Switch checked={upnp} onChange={setUpnp} /></div>
+        <div className="flex items-center justify-between rounded-xl border border-[var(--line)] px-3 py-2.5"><span className="text-[12px]">DMZ</span><Switch checked={dmz} onChange={setDmz} /></div>
+        <div className="grid grid-cols-2 gap-3"><div className="space-y-1.5"><Label>DMZ IP</Label><Input value={ip} onChange={(e) => setIp(e.target.value)} disabled={!allow} /></div><div className="space-y-1.5"><Label>DMZ WAN</Label><Input value={wan} onChange={(e) => setWan(e.target.value)} disabled={!allow} /></div></div>
+        {msg && <div className="text-[11px] text-[var(--ok)]">{msg}</div>}{err && <div className="text-[11px] text-[var(--danger)]">{err}</div>}
+        <div className="flex justify-end gap-2"><Button variant="ghost" size="sm" onClick={onClose}>Отмена</Button><Button variant="primary" size="sm" onClick={save} disabled={!allow || busy}>{busy ? <Spinner className="h-3.5 w-3.5" /> : <Edit3 size={13} />} Сохранить</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] py-2 last:border-0"><span className="text-[11.5px] text-[var(--muted)]">{k}</span><span className="mono text-right text-[11.5px] text-[var(--text)]">{v || "—"}</span></div>;
 }
@@ -95,6 +146,8 @@ export default function Network() {
   const [tab, setTab] = React.useState<Tab>("wifi");
   const [wifiEdit, setWifiEdit] = React.useState<"2.4" | "5" | null>(null);
   const [lanEdit, setLanEdit] = React.useState(false);
+  const [wanEdit, setWanEdit] = React.useState(false);
+  const [fwEdit, setFwEdit] = React.useState(false);
 
   const tabs = [
     { id: "wifi" as Tab, label: t("network.wifi"), icon: Wifi },
@@ -191,7 +244,7 @@ export default function Network() {
 
       {tab === "wan" && (
         <Card className="p-4">
-          <div className="flex items-center gap-2 text-[13px] font-medium"><Globe size={15} /> WAN / GPON</div>
+          <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-[13px] font-medium"><Globe size={15} /> WAN / GPON</div><Button size="sm" variant="secondary" onClick={() => setWanEdit(true)}><Edit3 size={13} /> DNS</Button></div>
           <div className="mt-2 grid gap-x-6 sm:grid-cols-2">
             <Row k="WAN mode" v={data.wan.mode} /><Row k="PHY port" v={data.wan.phy_port} />
             <Row k="Downstream" v={data.wan.downstream} /><Row k="DNS1" v={data.wan.dns1} />
@@ -203,7 +256,7 @@ export default function Network() {
 
       {tab === "firewall" && (
         <Card className="p-4">
-          <div className="flex items-center gap-2 text-[13px] font-medium"><Shield size={15} /> Firewall / NAT</div>
+          <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-[13px] font-medium"><Shield size={15} /> Firewall / NAT</div><Button size="sm" variant="secondary" onClick={() => setFwEdit(true)}><Edit3 size={13} /> Изменить</Button></div>
           <div className="mt-2 grid gap-x-6 sm:grid-cols-2">
             <Row k="Port forwarding" v={data.firewall.port_forward} /><Row k="DMZ" v={data.firewall.dmz} />
             <Row k="DMZ IP" v={data.firewall.dmz_ip} /><Row k="DMZ WAN" v={data.firewall.dmz_wan} />
@@ -237,6 +290,8 @@ export default function Network() {
 
       {wifiEdit && <WifiModal band={wifiEdit} data={data.wifi} allow={data.allow_writes} onClose={() => setWifiEdit(null)} onSaved={refresh} />}
       {lanEdit && <LanModal data={data.lan} allow={data.allow_writes} onClose={() => setLanEdit(false)} onSaved={refresh} />}
+      {wanEdit && <WanModal data={data.wan} allow={data.allow_writes} onClose={() => setWanEdit(false)} onSaved={refresh} />}
+      {fwEdit && <FwModal data={data.firewall} allow={data.allow_writes} onClose={() => setFwEdit(false)} onSaved={refresh} />}
       {loading && <div className="text-[11px] text-[var(--dim)]"><Spinner /> обновляю…</div>}
     </div>
   );

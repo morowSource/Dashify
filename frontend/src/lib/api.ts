@@ -93,5 +93,9 @@ export const api = {
   backups: () => req<import("./types").BackupInfo[]>("/api/backups"),
   createBackup: () => req<{ ok: boolean; id: string }>("/api/backups", { method: "POST" }),
   restoreBackup: (id: string) => req<{ ok: boolean; note: string }>(`/api/backups/${id}/restore`, { method: "POST" }),
+  updateWan: (body: { dns1?: string; dns2?: string }) =>
+    req<{ ok: boolean; note: string }>("/api/panel/wan", { method: "POST", body: JSON.stringify(body) }),
+  updateFirewall: (body: { upnp?: boolean; dmz?: boolean; dmz_ip?: string; dmz_wan?: string }) =>
+    req<{ ok: boolean; note: string }>("/api/panel/firewall", { method: "POST", body: JSON.stringify(body) }),
   logout: () => req<void>("/api/logout", { method: "POST" }),
 };
